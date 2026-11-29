@@ -53,6 +53,11 @@ def env(db):
     e.A = {a.code: a for a in Account.objects.filter(company=c)}
     e.J = {j.code: j for j in Journal.objects.filter(company=c)}
     e.vat_s, e.vat_p = taxes["S"], taxes["P"]
+    # Zero-rated codes (also seeded by setup()) -- item #3 requires a tax code on every line, so
+    # tests that don't care about VAT arithmetic use these to stay tax-code-compliant without
+    # perturbing their expected totals.
+    e.vat0_s = Tax.objects.get(company=c, code="VAT0-S")
+    e.exempt_p = Tax.objects.get(company=c, code="EXEMPT-P")
     e.wh = Warehouse.objects.get(company=c, code="MAIN")
     e.fifo = ProductCategory.objects.get(company=c, cost_method="fifo")
     e.avg = ProductCategory.objects.get(company=c, name__startswith="Merchandise (Average")

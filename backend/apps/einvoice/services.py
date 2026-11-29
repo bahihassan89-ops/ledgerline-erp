@@ -86,6 +86,10 @@ def validate_for_eta(inv, lines):
         elif not ln.product.eta_item_code:
             errs.append(f"{tag}: product {ln.product.sku} has no ETA item code (EGS/GS1).")
         if not ln.tax_id:
+            # Defense-in-depth: apps.billing.services._check_taxes() already requires ln.tax on every
+            # line (customer and vendor, ETA-enabled or not), so this branch should be unreachable by
+            # the time a customer document reaches here. Left in because this function also runs from
+            # standalone ETA re-validation paths and should fail loudly on its own if that ever changes.
             errs.append(f"{tag}: choose a VAT code (use the exempt/zero-rated code if no VAT applies).")
         elif not (ln.tax.eta_type and ln.tax.eta_subtype):
             errs.append(f"{tag}: VAT code {ln.tax.code} has no ETA tax type/sub-type.")

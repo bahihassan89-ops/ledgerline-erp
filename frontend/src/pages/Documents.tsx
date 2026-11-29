@@ -133,7 +133,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
         {d && d.state !== 'cancelled' && can(`${cfg.p}.cancel`) && (d.state !== 'posted' || num(d.amount_residual) === num(d.amount_total)) && <button className="danger" onClick={() => { const r = window.prompt('Reason for cancelling (audit trail):'); if (r) act('cancel', 'Cancelled', { reason: r }) }}>Cancel</button>}
         {d?.state === 'posted' && num(d.amount_residual) > 0 && can('billing.payment.post') && <button onClick={() => setPay(true)}>Register payment</button>}
         {editable && can(`${cfg.p}.create`) && <button disabled={busy} onClick={save}>Save draft</button>}
-        {(editable || d?.state === 'approved') && can(`${cfg.p}.post`) && <button className="primary" disabled={busy || !lines.length} onClick={doPost}>Post</button>}
+        {(editable || d?.state === 'approved') && can(`${cfg.p}.post`) && <button className="primary" disabled={busy || !lines.length || lines.some((l) => !l.tax)} onClick={doPost} title={lines.some((l) => !l.tax) ? 'Every line needs a VAT code -- use the zero-rated/exempt code if none applies.' : undefined}>Post</button>}
       </>}>
       {d?.state === 'to_approve' && <div className="alert warn">Waiting for approval — see the Approvals inbox. It can be posted once approved.</div>}
       {d?.eta && <EtaPanel doc={d} onChanged={(x: any) => { setD(x); onChanged() }} />}
@@ -151,7 +151,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
       </div>
       <div className="card">
         <div className="table-wrap"><table className="data lines">
-          <thead><tr><th style={{ width: '15%' }}>Product</th><th>Description</th><th style={{ width: '15%' }}>Account</th><th className="num" style={{ width: 75 }}>Qty</th><th className="num" style={{ width: 100 }}>Unit price</th><th className="num" style={{ width: 65 }}>Disc %</th><th style={{ width: 120 }}>VAT</th><th style={{ width: 120 }}>Withholding</th><th style={{ width: 100 }}>Cost center</th><th className="num">Subtotal</th><th /></tr></thead>
+          <thead><tr><th style={{ width: '15%' }}>Product</th><th>Description</th><th style={{ width: '15%' }}>Account</th><th className="num" style={{ width: 75 }}>Qty</th><th className="num" style={{ width: 100 }}>Unit price</th><th className="num" style={{ width: 65 }}>Disc %</th><th style={{ width: 120 }} title="Required on every line -- use the zero-rated/exempt code if no VAT applies">VAT *</th><th style={{ width: 120 }}>Withholding</th><th style={{ width: 100 }}>Cost center</th><th className="num">Subtotal</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}>
               <td><ProductSelect value={l.product} onChange={(v) => pickProduct(i, v)} disabled={!editable || !!l.purchase_line || !!l.sales_line}
@@ -161,7 +161,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
               <td><input className="num" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} disabled={!editable} /></td>
               <td><input className="num" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} disabled={!editable} /></td>
               <td><input className="num" value={l.discount_pct} onChange={(e) => setLine(i, { discount_pct: e.target.value })} disabled={!editable} /></td>
-              <td><TaxSelect scope={cfg.scope} value={l.tax} onChange={(v) => setLine(i, { tax: v })} disabled={!editable} /></td>
+              <td className={`tax-required${!l.tax ? ' tax-missing' : ''}`}><TaxSelect scope={cfg.scope} value={l.tax} onChange={(v) => setLine(i, { tax: v })} disabled={!editable} /></td>
               <td><WhtSelect scope={cfg.scope} value={l.withholding_tax} onChange={(v) => setLine(i, { withholding_tax: v })} disabled={!editable} /></td>
               <td><CostCenterSelect value={l.cost_center} onChange={(v) => setLine(i, { cost_center: v })} disabled={!editable} /></td>
               <td className="num">{money(calc(l).sub)}</td>

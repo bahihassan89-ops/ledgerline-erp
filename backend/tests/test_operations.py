@@ -203,7 +203,7 @@ def test_unapplied_credit_note_shown_as_unallocated_not_aged(env):
     cn = Invoice.objects.create(company=env.c, move_type="out_refund", partner=env.customer, date=env.d(1, 1),
                                 currency_id="USD", reference="CN-STANDALONE")
     InvoiceLine.objects.create(invoice=cn, description="Goodwill credit", account=env.A["410101"], quantity=1,
-                               unit_price=100)
+                               unit_price=100, tax=env.vat0_s)
     billing.post_invoice(cn, env.accountant)
 
     ag = billing.aging(env.c, "receivable", env.d(12, 31))  # ~365 days old -- would have hit over_90 before
@@ -260,7 +260,7 @@ def _eur_bill(env, amount):
     bill = Invoice.objects.create(company=env.c, move_type="in_invoice", partner=env.vendor, currency_id="EUR",
                                   date=env.d(6, 1), reference="EU-1")
     InvoiceLine.objects.create(invoice=bill, description="Consulting", account=env.A["520303"], quantity=1,
-                               unit_price=amount)
+                               unit_price=amount, tax=env.exempt_p)
     return billing.post_invoice(bill, env.accountant)
 
 
@@ -350,7 +350,8 @@ def test_approval_limit(env):
                                 approver_levels=[2])
     bill = Invoice.objects.create(company=env.c, move_type="in_invoice", partner=env.vendor, currency_id="USD",
                                   date=env.d(6, 1), created_by=env.clerk)
-    InvoiceLine.objects.create(invoice=bill, description="x", account=env.A["520303"], quantity=1, unit_price=20000)
+    InvoiceLine.objects.create(invoice=bill, description="x", account=env.A["520303"], quantity=1, unit_price=20000,
+                               tax=env.exempt_p)
     bill = billing.post_invoice(bill, env.clerk)
     req = ApprovalRequest.objects.get(document_id=bill.pk)
     with pytest.raises(BusinessError, match="approval limit"):
@@ -418,7 +419,7 @@ def test_create_refund_requires_reason_code(env):
     inv = Invoice.objects.create(company=env.c, move_type="out_invoice", partner=env.customer, currency_id="USD",
                                  date=env.d(6, 1))
     InvoiceLine.objects.create(invoice=inv, description="Widgets", account=env.A["410101"], quantity=1,
-                               unit_price=100)
+                               unit_price=100, tax=env.vat0_s)
     inv = billing.post_invoice(inv, env.accountant)
     with pytest.raises(BusinessError, match="reason"):
         billing.create_refund(inv, env.accountant)
@@ -435,7 +436,7 @@ def test_large_customer_return_requires_approval(env):
     inv = Invoice.objects.create(company=env.c, move_type="out_invoice", partner=env.customer, currency_id="USD",
                                  date=env.d(6, 1))
     InvoiceLine.objects.create(invoice=inv, description="Equipment", account=env.A["410101"], quantity=1,
-                               unit_price=30000)
+                               unit_price=30000, tax=env.vat0_s)
     inv = billing.post_invoice(inv, env.accountant)
     assert inv.state == "posted"
     cn = billing.create_refund(inv, env.accountant, reason_code="pricing_dispute")
@@ -458,7 +459,7 @@ def test_vendor_bill_for_stock_product_without_po_line_is_blocked(env):
     bill = Invoice.objects.create(company=env.c, move_type="in_invoice", partner=env.vendor, currency_id="USD",
                                   date=env.d(6, 1), reference="NO-PO-1")
     InvoiceLine.objects.create(invoice=bill, product=env.fifo_prod, description="Widgets, no PO",
-                               account=env.A["110301"], quantity=5, unit_price=10)
+                               account=env.A["110301"], quantity=5, unit_price=10, tax=env.exempt_p)
     with pytest.raises(BusinessError, match="stock product") as ex:
         billing.post_invoice(bill, env.accountant)
     assert ex.value.code == "stock_line_without_po"
@@ -475,6 +476,73 @@ def test_vendor_bill_for_stock_product_with_po_line_still_posts(env):
     bill = purchasing.create_bill(po, env.accountant, env.d(6, 3), "V-NO-PO")
     bill = billing.post_invoice(bill, env.accountant)
     assert bill.state == "posted"
+
+
+def test_customer_invoice_line_without_tax_is_blocked(env):
+    # Item #3 (FC review, Section 5): every invoice line must carry an explicit tax code -- there
+    # must be no "non-tax invoice" type that bypasses tax. Applies to customer documents regardless
+    # of ETA status (env's company has ETA disabled, so this exercises _check_taxes() directly, not
+    # the ETA-only validate_for_eta() path).
+    inv = Invoice.objects.create(company=env.c, move_type="out_invoice", partner=env.customer, currency_id="USD",
+                                 date=env.d(6, 1))
+    InvoiceLine.objects.create(invoice=inv, description="Widgets", account=env.A["410101"], quantity=1,
+                               unit_price=100)
+    with pytest.raises(BusinessError, match="VAT code") as ex:
+        billing.post_invoice(inv, env.accountant)
+    assert ex.value.code == "invalid_tax"
+
+
+def test_vendor_bill_line_without_tax_is_blocked(env):
+    # Same rule, vendor side: a bill line with no tax must be rejected, not silently posted as if
+    # it were out of scope of VAT.
+    bill = Invoice.objects.create(company=env.c, move_type="in_invoice", partner=env.vendor, currency_id="USD",
+                                  date=env.d(6, 1))
+    InvoiceLine.objects.create(invoice=bill, description="Consulting", account=env.A["520303"], quantity=1,
+                               unit_price=100)
+    with pytest.raises(BusinessError, match="VAT code") as ex:
+        billing.post_invoice(bill, env.accountant)
+    assert ex.value.code == "invalid_tax"
+
+
+def test_invoice_line_tax_must_match_sale_purchase_scope(env):
+    # A purchase-scope tax on a customer invoice line (or vice versa) is just as wrong as no tax at
+    # all -- the code itself must be a sale VAT code for sale documents, purchase for purchase.
+    inv = Invoice.objects.create(company=env.c, move_type="out_invoice", partner=env.customer, currency_id="USD",
+                                 date=env.d(6, 1))
+    InvoiceLine.objects.create(invoice=inv, description="Widgets", account=env.A["410101"], quantity=1,
+                               unit_price=100, tax=env.exempt_p)
+    with pytest.raises(BusinessError, match="not a sale VAT code") as ex:
+        billing.post_invoice(inv, env.accountant)
+    assert ex.value.code == "invalid_tax"
+
+
+def test_invoice_line_with_zero_rated_or_exempt_code_posts_fine(env):
+    # The zero-rated/exempt codes exist precisely so a genuinely untaxed line can still carry an
+    # explicit, auditable tax code instead of leaving the field blank.
+    inv = Invoice.objects.create(company=env.c, move_type="out_invoice", partner=env.customer, currency_id="USD",
+                                 date=env.d(6, 1))
+    InvoiceLine.objects.create(invoice=inv, description="Export sale", account=env.A["410101"], quantity=1,
+                               unit_price=100, tax=env.vat0_s)
+    inv = billing.post_invoice(inv, env.accountant)
+    assert inv.state == "posted"
+
+    bill = Invoice.objects.create(company=env.c, move_type="in_invoice", partner=env.vendor, currency_id="USD",
+                                  date=env.d(6, 1))
+    InvoiceLine.objects.create(invoice=bill, description="Exempt purchase", account=env.A["520303"], quantity=1,
+                               unit_price=100, tax=env.exempt_p)
+    bill = billing.post_invoice(bill, env.accountant)
+    assert bill.state == "posted"
+
+
+def test_opening_balance_invoice_exempt_from_tax_requirement(env):
+    # Opening-balance documents imported at go-live predate this rule, same convention as
+    # _three_way_match/validate_for_eta -- is_opening must still post with no tax on its lines.
+    inv = Invoice.objects.create(company=env.c, move_type="out_invoice", partner=env.customer, currency_id="USD",
+                                 date=env.d(6, 1), is_opening=True)
+    InvoiceLine.objects.create(invoice=inv, description="Opening balance", account=env.A["410101"], quantity=1,
+                               unit_price=100)
+    inv = billing.post_invoice(inv, env.accountant)
+    assert inv.state == "posted"
 
 
 def test_cancel_posted_invoice_reverses_gl(env):

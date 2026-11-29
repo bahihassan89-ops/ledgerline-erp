@@ -111,6 +111,9 @@ table.lines td { padding: 5px 6px; }
 table.lines input, table.lines select { padding: 6px 8px; }
 table.lines select { min-width: 110px; }
 table.lines input.num { min-width: 64px; }
+/* Item #3 (FC review): every line needs an explicit tax code -- flag a blank VAT select so the
+   requirement is visible before Post is attempted, not only after the server rejects it. */
+table.lines td.tax-required select:invalid, table.lines td.tax-required.tax-missing select { border-color: var(--bad); background: var(--bad-soft); }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 .muted { color: var(--muted); }
 .right { text-align: right; }

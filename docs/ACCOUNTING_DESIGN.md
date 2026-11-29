@@ -256,6 +256,7 @@ for production machinery (art. 27) — apply manually if elected. Deferred tax i
 * VAT is computed per line, on the price after discount; tax-inclusive prices are supported.
 * Output VAT → *Output VAT payable* (210301). Input VAT → *Input VAT recoverable* (110403).
 * Codes are validated: sales documents only accept sales VAT codes, purchases only purchase codes.
+* **Every invoice/bill/credit-note/debit-note line requires an explicit VAT code before it can post** — there is no "non-tax" line and no way to leave the field blank. A genuinely untaxed line still needs a code: use the zero-rated code for exports, the exempt code for exempt supplies, or the applicable out-of-scope code — so every line is auditable. The only exception is opening-balance documents imported at go-live (`is_opening`), which predate this rule.
 * **VAT return working paper** (monthly): taxable value and VAT by code for sales and purchases, net payable or credit carried forward. The settlement entry (offset input against output, pay the balance) is a manual journal via the *VAT Settlement Account*.
 * Input VAT is deductible only with a valid tax invoice; vendor e-invoices received on ETA are matched to bills (§13.6). ⚖ verify filing deadline and form.
 

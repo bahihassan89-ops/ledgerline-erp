@@ -163,7 +163,7 @@ class Command(BaseCommand):
         e_inv = Invoice.objects.create(company=c, move_type="out_invoice", partner=cust[2], currency_id="EUR",
                                        date=d0 + timedelta(days=12), payment_term=net30, created_by=users["clerk"])
         InvoiceLine.objects.create(invoice=e_inv, product=p_install, description="Remote configuration services",
-                                   account=A["410102"], quantity=20, unit_price=140)
+                                   account=A["410102"], quantity=20, unit_price=140, tax=vat_s)
         billing.post_invoice(e_inv, acc_user)
         e_pay = Payment.objects.create(company=c, direction="inbound", partner=cust[2], journal=J["BNK2"],
                                        date=d0 + timedelta(days=25), amount=Decimal("2800"), currency_id="EUR")

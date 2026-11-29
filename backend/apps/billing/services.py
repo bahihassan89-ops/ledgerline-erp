@@ -253,9 +253,22 @@ def post_invoice(inv, user):
 
 
 def _check_taxes(inv, lines):
+    """Every line needs an explicit tax code -- FC review (Section 5): "every invoice line must
+    carry an explicit tax code (taxable 14% or 5%, zero-rated export, exempt, or out of scope);
+    there should be no 'non-tax invoice' type that bypasses tax." All four InvoiceType values
+    (customer invoice/credit note, vendor bill/debit note) share this one check, so there is no
+    separate "non-tax" document path left to close. Opening-balance documents imported at go-live
+    (inv.is_opening) predate this rule and are exempt, same as _three_way_match/validate_for_eta.
+    Use the pre-seeded zero/exempt codes (VAT0-EXP, VAT-EX-S, VAT-EX-P) when no VAT actually
+    applies -- there is deliberately no way to leave a line untaxed by leaving the field blank."""
     scope = "sale" if inv.is_customer else "purchase"
+    if inv.is_opening:
+        return
     for ln in lines:
-        if ln.tax and (ln.tax.kind != "vat" or ln.tax.scope != scope):
+        if not ln.tax_id:
+            raise BusinessError(f"Line '{ln.description}': choose a VAT code -- use the zero-rated/exempt "
+                                "code if no VAT applies.", "invalid_tax")
+        if ln.tax.kind != "vat" or ln.tax.scope != scope:
             raise BusinessError(f"Line '{ln.description}': '{ln.tax}' is not a {scope} VAT code.", "invalid_tax")
         if ln.withholding_tax and (ln.withholding_tax.kind != "withholding" or ln.withholding_tax.scope != scope):
             raise BusinessError(f"Line '{ln.description}': '{ln.withholding_tax}' is not a {scope} withholding code.",
