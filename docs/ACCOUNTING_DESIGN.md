@@ -314,9 +314,16 @@ errors shown) / **rejected** (at submission). Valid documents get a **UUID**, a 
 **public URL** (also printed as a QR code on the invoice). Invalid/rejected/failed documents can be
 corrected (master data) and **resubmitted**; amount errors are corrected with a credit note.
 **Cancellation** of a valid document is requested from ETA with a reason (buyer approval may be
-required; the status moves to cancelled when ETA confirms). A background worker (`eta_sync`)
-submits pending documents and refreshes statuses; submission can also be immediate on posting.
-⚖ verify submission deadline (sources describe same-day/real-time reporting with a 7-day maximum being phased out), cancellation and rejection windows.
+required; the status moves to cancelled when ETA confirms). Cancellation is refused locally (before
+calling ETA) if the invoice has an open referencing credit/debit note still live on ETA — cancel that
+note first — or if the ETA-set cancellation/rejection window has already passed since validation; in
+the latter case issue a credit or debit note instead. A background worker (`eta_sync`) submits
+pending documents and refreshes statuses; submission can also be immediate on posting.
+⚖ Verify with tax advisor: the submission-delay warning threshold and the cancellation/rejection
+windows are configurable in ETA settings, defaulting to same-day submission (real-time reporting has
+been required since 1 Jan 2023; late submission risks a penalty under Art. 71, Law 206/2020) and to
+72h/24h cancellation windows for invoices/credit-debit notes respectively (ETA's published figures) —
+confirm current values for your sector before relying on them.
 
 ### 13.6 Received documents
 The worker can pull e-invoices that vendors issued to the company's tax number and **match** them
@@ -465,8 +472,9 @@ Templates for every CSV are downloadable from the Imports page. A spreadsheet jo
 | Withholding rates | 1% contracting & supplies, 3% services, 5% commissions | Taxes |
 | Withholding ETA codes | W001, W002, W004, W011 | Taxes |
 | Withholding threshold | EGP 300 per document | Taxes → *Withholding from amount* |
-| Individuals' national-ID threshold on e-invoices | EGP 25,000 | ETA settings |
-| E-invoice submission warning | 7 days | ETA settings |
+| Individuals' national-ID threshold on e-invoices | EGP 25,000 (invoice-specific figure unpublished; EGP 150,000 confirmed for e-receipts v1.2 only) | ETA settings |
+| E-invoice submission warning | Same-day (0 days) | ETA settings |
+| E-invoice cancellation/rejection window | 72h invoices / 24h credit-debit notes | ETA settings |
 | Tax depreciation rates | 5% buildings, 10% intangibles, 50% computers/software, 25% other | Asset categories |
 | Art. 27 accelerated 30% first-year deduction | Not applied | Manual adjustment |
 | VAT return filing deadline / form | Monthly working paper | — |

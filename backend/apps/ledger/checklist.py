@@ -21,7 +21,7 @@ def run(company, period):
     from apps.billing.revaluation import preview
     from apps.billing.services import subledger_reconciliation
     from apps.einvoice.models import EtaDocument, EtaReceivedDocument
-    from apps.einvoice.services import eta_settings
+    from apps.einvoice.services import eta_settings, overdue_documents
     from apps.inventory.services import valuation_report
     from apps.ledger import reports
     from apps.ledger.models import Account, Journal
@@ -136,6 +136,15 @@ def run(company, period):
             state__in=["valid", "cancelled"]).count()
         out.append(_item("eta", "All customer invoices accepted by ETA", "ok" if not bad else "fail",
                          f"{bad} documents not valid on the ETA portal", bad, "/eta"))
+        # FC review: ETA requires real-time (same-day) submission since 1 Jan 2023 -- late
+        # submission risks a penalty under Article 71, Law 206/2020. This surfaces the
+        # already-existing max_submission_days setting as an actual warning instead of leaving
+        # it unused (overdue_documents() previously had no caller anywhere in the system).
+        overdue = overdue_documents(company).filter(invoice__date__lte=end).count()
+        out.append(_item("eta_overdue", "Customer e-invoices submitted to ETA without delay",
+                         "ok" if not overdue else "warn",
+                         f"{overdue} documents not yet submitted within the {st.max_submission_days}-day "
+                         "warning window", overdue, "/eta"))
         unmatched_in = EtaReceivedDocument.objects.filter(company=company, bill__isnull=True,
                                                           date_issued__date__lte=end).count()
         out.append(_item("eta_in", "Vendor e-invoices on ETA recorded as bills", "ok" if not unmatched_in else "warn",

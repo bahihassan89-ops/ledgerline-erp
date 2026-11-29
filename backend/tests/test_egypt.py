@@ -169,13 +169,122 @@ def test_eta_document_build_submit_and_status(eg):
     assert doc.state == "submitted" and doc.uuid == f"UUID-{inv.number}"
     assert eta.refresh(doc, transport=fake).state == "valid"
     assert doc.public_url().endswith(f"/print/documents/UUID-{inv.number}/share/LONG")
-    # credit note references the original UUID
+    # No open referencing note yet, so cancellation goes through normally.
+    eta.request_cancel(doc, "duplicate", eg.cfo, transport=fake)
+    assert doc.state == "cancel_requested"
+    # credit note references the original UUID (built after cancellation so it doesn't block it above)
+    doc.state = "valid"  # simulate ETA re-reporting valid while the cancel request is pending
+    doc.save(update_fields=["state"])
     cn = billing.create_refund(inv, eg.cfo, reason_code="pricing_dispute", reason="price adjustment")
     cn = billing.post_invoice(cn, eg.cfo)
     assert eta.build_document(cn, eg.eta)["references"] == [doc.uuid]
     assert EtaDocument.objects.get(invoice=cn).document_type == "C"
+
+
+def test_eta_cancel_blocked_by_open_referencing_note(eg):
+    # FC review (item #2): "a document with a referencing credit note cannot be cancelled until the
+    # credit note is cancelled" -- cancelling the original invoice while a live credit/debit note
+    # still references it on ETA would orphan that note.
+    eg.eta.enabled = True
+    eg.eta.save()
+    inv = billing.post_invoice(invoice(eg, eg.service, 2, 5000, wht=eg.T["WHT3-SRV-S"]), eg.accountant)
+    doc = EtaDocument.objects.get(invoice=inv)
+    fake = FakeEta()
+    eta.submit_pending(eg.c, transport=fake)
+    doc.refresh_from_db()  # pick up the uuid assigned at submission before refresh() re-saves doc
+    eta.refresh(doc, transport=fake)
+    doc.refresh_from_db()
+    assert doc.state == "valid" and doc.uuid
+    cn = billing.create_refund(inv, eg.cfo, reason_code="pricing_dispute", reason="price adjustment")
+    cn = billing.post_invoice(cn, eg.cfo)
+    note_doc = EtaDocument.objects.get(invoice=cn)
+    assert note_doc.state == "pending"  # still open -- blocks cancellation of the original
+    with pytest.raises(BusinessError) as ex:
+        eta.request_cancel(doc, "duplicate", eg.cfo, transport=fake)
+    assert ex.value.code == "referencing_note_open"
+    assert cn.number in ex.value.details["notes"]
+    doc.refresh_from_db()
+    assert doc.state == "valid"  # unchanged -- the cancel request never reached ETA
+    # Once the note itself is cancelled on ETA, the original can be cancelled.
+    note_doc.state, note_doc.validated_at = "cancelled", None
+    note_doc.save(update_fields=["state", "validated_at"])
     eta.request_cancel(doc, "duplicate", eg.cfo, transport=fake)
+    doc.refresh_from_db()
     assert doc.state == "cancel_requested"
+
+
+def test_eta_cancel_blocked_after_window_expired(eg):
+    # FC review (item #2): cancellation/rejection windows are ETA-set time limits (72h for invoices
+    # by default) -- past the window ETA returns OperationPeriodOver, so this should fail locally
+    # with actionable guidance instead of attempting (and failing) the ETA call.
+    import datetime as dt
+
+    eg.eta.enabled = True
+    eg.eta.cancellation_window_hours = 72
+    eg.eta.save()
+    inv = billing.post_invoice(invoice(eg, eg.service, 2, 5000, wht=eg.T["WHT3-SRV-S"]), eg.accountant)
+    doc = EtaDocument.objects.get(invoice=inv)
+    fake = FakeEta()
+    eta.submit_pending(eg.c, transport=fake)
+    doc.refresh_from_db()
+    eta.refresh(doc, transport=fake)
+    doc.refresh_from_db()
+    assert doc.state == "valid" and doc.validated_at is not None
+    doc.validated_at = doc.validated_at - dt.timedelta(hours=73)  # just past the 72h window
+    doc.save(update_fields=["validated_at"])
+    with pytest.raises(BusinessError) as ex:
+        eta.request_cancel(doc, "duplicate", eg.cfo, transport=fake)
+    assert ex.value.code == "cancellation_window_passed" and ex.value.details["window_hours"] == 72
+    doc.refresh_from_db()
+    assert doc.state == "valid"
+    # Back within the window (validated 1h ago, not 73h) -- cancellation goes through normally.
+    doc.validated_at = doc.validated_at + dt.timedelta(hours=72)
+    doc.save(update_fields=["validated_at"])
+    eta.request_cancel(doc, "duplicate", eg.cfo, transport=fake)
+    doc.refresh_from_db()
+    assert doc.state == "cancel_requested"
+
+
+def test_eta_settings_defaults_match_published_rules(eg):
+    # FC review (item #2): the 7-day submission grace period is outdated (real-time/same-day
+    # submission required since 1 Jan 2023, Law 206/2020 art. 71); cancellation/rejection windows
+    # must be configurable settings rather than hardcoded, defaulting to ETA's published values.
+    assert eg.eta.max_submission_days == 0
+    assert eg.eta.cancellation_window_hours == 72
+    assert eg.eta.note_cancellation_window_hours == 24
+
+
+def test_close_checklist_eta_overdue(eg):
+    from apps.ledger.checklist import run
+    from apps.ledger.models import FiscalPeriod
+
+    eg.eta.enabled = True
+    eg.eta.save()
+    # Dated in period 1 (January) -- the invoice() helper defaults to April, which the checklist's
+    # invoice__date__lte=period.end filter would exclude for period 1.
+    inv = Invoice.objects.create(company=eg.c, move_type="out_invoice", partner=eg.customer, currency_id="EGP",
+                                 date=eg.d(1, 10))
+    InvoiceLine.objects.create(invoice=inv, product=eg.service, description=eg.service.name,
+                               account=eg.A["410102"], quantity=1, unit_price=1000, tax=eg.T["VAT14-S"])
+    billing.post_invoice(inv, eg.accountant)  # never submitted -> pending
+    res = run(eg.c, FiscalPeriod.objects.get(company=eg.c, number=1))
+    items = {i["key"]: i for i in res["items"]}
+    # eta_overdue (the new item) is a non-blocking warning on its own...
+    assert items["eta_overdue"]["status"] == "warn" and items["eta_overdue"]["count"] == 1
+    # ...distinct from the pre-existing "eta" item, which already (and correctly) fails the close
+    # while the document is still unsubmitted -- so ready_to_close is False here for that reason,
+    # not because of eta_overdue.
+    assert items["eta"]["status"] == "fail"
+    assert not res["ready_to_close"]
+    fake = FakeEta()
+    assert eta.submit_pending(eg.c, transport=fake) == 1
+    doc = EtaDocument.objects.get(invoice=inv)
+    eta.refresh(doc, transport=fake)
+    res2 = run(eg.c, FiscalPeriod.objects.get(company=eg.c, number=1))
+    items2 = {i["key"]: i for i in res2["items"]}
+    assert items2["eta_overdue"]["status"] == "ok" and items2["eta_overdue"]["count"] == 0
+    assert items2["eta"]["status"] == "ok"
+    assert res2["ready_to_close"]  # now nothing is blocking: eta_overdue was never the blocker
 
 
 def test_eta_export_invoice_uses_bank_rate_not_invoice_rate(eg):

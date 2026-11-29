@@ -397,12 +397,32 @@ def refresh_submitted(company, transport=None):
     return n
 
 
+# ETA states in which a referencing credit/debit note still counts as "open" on the portal --
+# cancelling the original invoice while one of these exists would orphan the note (FC review:
+# "a document with a referencing credit note cannot be cancelled until the credit note is
+# cancelled"). Terminal non-blocking states (cancelled/rejected/invalid/failed) are excluded:
+# a note ETA never accepted, or has already removed, isn't a live reference anymore.
+_OPEN_NOTE_STATES = [EtaDocState.PENDING, EtaDocState.SUBMITTED, EtaDocState.VALID, EtaDocState.CANCEL_REQUESTED]
+
+
 @transaction.atomic
 def request_cancel(doc, reason, user, transport=None):
     if doc.state != EtaDocState.VALID:
         raise BusinessError("Only valid documents can be cancelled on ETA.", "invalid_state")
     if not reason:
         raise BusinessError("A cancellation reason is required.", "reason_required")
+    open_notes = list(doc.invoice.refunds.filter(eta_document__state__in=_OPEN_NOTE_STATES)
+                      .values_list("number", flat=True))
+    if open_notes:
+        raise BusinessError(
+            "This document has a referencing credit/debit note that must be cancelled on ETA first: "
+            + ", ".join(open_notes), "referencing_note_open", {"notes": open_notes})
+    st = eta_settings(doc.company)
+    window = st.note_cancellation_window_hours if doc.document_type in ("C", "D") else st.cancellation_window_hours
+    if doc.validated_at and timezone.now() > doc.validated_at + timedelta(hours=window):
+        raise BusinessError(
+            f"ETA's {window}-hour cancellation window for this document type has passed; "
+            "issue a credit or debit note instead.", "cancellation_window_passed", {"window_hours": window})
     code, data = EtaClient(eta_settings(doc.company), transport).cancel(doc.uuid, reason)
     if code not in (200, 202, 204):
         raise BusinessError(f"ETA refused the cancellation ({code}).", "eta_cancel", {"response": data})

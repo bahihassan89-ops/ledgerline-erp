@@ -59,7 +59,34 @@ class EtaSettings(models.Model):
         help_text="⚖ Verify with tax advisor: individuals' national ID required at/above this invoice total "
                    "(EGP). EGP 150,000 is officially confirmed for e-receipts only (v1.2) -- the invoice "
                    "threshold itself is unpublished, so this default is kept conservative, not raised to match.")
-    max_submission_days = models.PositiveSmallIntegerField(default=7, help_text="Warn when submission is later than this")
+    # FC review (Oct 2026): ETA cut the submission grace period step by step and has required
+    # real-time (same-day) submission since 1 January 2023; late submission carries a penalty of
+    # EGP 20,000-100,000 (Article 71, Law 206/2020). The field name/semantics (days late before a
+    # warning fires) are kept for backward compatibility, but the default is now same-day (0),
+    # not the outdated 7-day grace period this previously assumed.
+    max_submission_days = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="⚖ Verify with tax advisor: warn when a document isn't yet submitted this many days "
+                   "after creation. ETA requires real-time (same-day) submission since 1 Jan 2023 -- "
+                   "late submission risks a penalty of EGP 20,000-100,000 (Article 71, Law 206/2020). "
+                   "Only raise this above 0 if your tax advisor confirms a longer grace period still "
+                   "applies to your sector.")
+    # Cancellation/rejection windows are ETA-set, per-document-type time limits, not something this
+    # system controls: within the window the issuer may cancel (or the receiver may reject) a
+    # document; after it expires ETA returns OperationPeriodOver and a credit/debit note must be
+    # used instead (see Invoice.origin_invoice / refunds). Kept as settings rather than hardcoded
+    # because ETA can change these windows by decision -- confirm current values with your tax
+    # advisor before relying on them.
+    cancellation_window_hours = models.PositiveSmallIntegerField(
+        default=72, help_text="⚖ Verify with tax advisor: hours after an invoice is validated within "
+                               "which the issuer may request cancellation, and the receiver may reject "
+                               "it, on ETA (currently 72h for invoices under ETA's published rules). "
+                               "After this window ETA refuses the request -- issue a credit or debit "
+                               "note instead.")
+    note_cancellation_window_hours = models.PositiveSmallIntegerField(
+        default=24, help_text="⚖ Verify with tax advisor: hours after a credit or debit note is "
+                               "validated within which it may be cancelled or rejected on ETA -- "
+                               "shorter than the invoice window above under ETA's published rules.")
 
     def hosts(self):
         return HOSTS[self.environment]
