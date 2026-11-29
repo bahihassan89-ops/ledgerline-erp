@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.utils import timezone
 
 from apps.core.exceptions import BusinessError
 from apps.core.models import AuditLog
@@ -69,6 +72,37 @@ def test_company_lock_date(env):
     env.c.save()
     with pytest.raises(BusinessError, match="locked up to"):
         gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(3, 31)), env.cfo)
+
+
+def test_future_date_policy_allow_by_default(env):
+    # Default "allow" policy: posting a future-dated document succeeds with no warning, and
+    # existing company fixtures are unaffected unless they opt in.
+    assert env.c.accounting.future_date_policy == "allow"
+    future = timezone.localdate() + timedelta(days=1)
+    e = gl.post_entry(entry(env, "520201", "110110", 10, on=future), env.accountant)
+    assert e.state == "posted"
+    assert not AuditLog.objects.filter(company=env.c, action="future_dated_posting_warning").exists()
+
+
+def test_future_date_policy_warn_posts_and_logs(env):
+    env.c.accounting.future_date_policy = "warn"
+    env.c.accounting.save()
+    future = timezone.localdate() + timedelta(days=1)
+    e = gl.post_entry(entry(env, "520201", "110110", 10, on=future), env.accountant)
+    assert e.state == "posted"
+    log = AuditLog.objects.get(company=env.c, action="future_dated_posting_warning")
+    assert log.changes["date"] == str(future)
+
+
+def test_future_date_policy_block_rejects_posting(env):
+    env.c.accounting.future_date_policy = "block"
+    env.c.accounting.save()
+    future = timezone.localdate() + timedelta(days=1)
+    with pytest.raises(BusinessError, match="is in the future"):
+        gl.post_entry(entry(env, "520201", "110110", 10, on=future), env.accountant)
+    # A same-day (not future) posting is unaffected by the policy.
+    e = gl.post_entry(entry(env, "520201", "110110", 10, on=timezone.localdate()), env.accountant)
+    assert e.state == "posted"
 
 
 def test_reversal(env):

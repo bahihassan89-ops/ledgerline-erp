@@ -325,6 +325,12 @@ class AccountingSettings(models.Model):
     ecl_rate_31_60 = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("10"))
     ecl_rate_61_90 = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("25"))
     ecl_rate_over_90 = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("50"))
+    # Item #36 -- future-dated document control. "allow" preserves prior behaviour (no check at
+    # all, so existing companies/tests are unaffected by default); "warn" lets the post go through
+    # but records a non-blocking audit-trail entry a Controller/Auditor can review; "block" refuses
+    # the post outright via the same BusinessError mechanism as the existing lock_date/period checks.
+    future_date_policy = models.CharField(max_length=10, choices=[("allow", "Allow"), ("warn", "Warn"),
+                                                                   ("block", "Block")], default="allow")
 
 
 class EntryState(models.TextChoices):

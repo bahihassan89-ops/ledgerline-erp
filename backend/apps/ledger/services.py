@@ -127,6 +127,16 @@ def check_posting_date(company, on_date, user, *, closing=False) -> FiscalPeriod
         if "ledger.period.post_closed" not in user.permissions_for(company.pk):
             raise BusinessError(f"Period {period.name} is closed. Only authorised users may post into it.",
                                 "period_closed")
+    # Item #36 -- future-dated document control, opt-in per company (default "allow" leaves prior
+    # behaviour untouched). Checked after the existing lock/period rules so those take precedence.
+    settings = getattr(company, "accounting", None)
+    policy = getattr(settings, "future_date_policy", "allow") if settings else "allow"
+    if policy != "allow" and on_date > timezone.localdate():
+        if policy == "block":
+            raise BusinessError(f"Document dated {on_date} is in the future; future-dated postings are "
+                                "blocked by company policy.", "future_dated")
+        audit.record("future_dated_posting_warning", None, {"date": str(on_date)}, company_id=company.pk,
+                     object_type="ledger.journalentry")
     return period
 
 
