@@ -45,8 +45,20 @@ class EtaSettings(models.Model):
     # alone does not cause automatic submission.
     auto_submit = models.BooleanField(default=False, help_text="Submit automatically when an invoice is posted")
     # Thresholds that change by decree: verify with your tax advisor.
-    person_id_threshold = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("25000"),
-                                              help_text="Individuals: national ID required at/above this total (EGP)")
+    # FC review (Oct 2026): the only officially confirmed figure we found is for e-receipts
+    # (ETA receipt spec v1.2): EGP 150,000 (EGP 50,000 under earlier spec versions). For invoices --
+    # the only document type this system issues today -- the ETA invoice spec acknowledges a
+    # threshold exists but does not publish the amount. Applying the receipt figure to invoices
+    # would be a guess in the direction of collecting *fewer* national IDs, which is the riskier
+    # direction for compliance, so the default here is deliberately left conservative (lower) until
+    # the invoice-specific figure is confirmed with the tax advisor. Revisit if/when a dedicated
+    # e-receipt document type is added (see the B2C e-receipts backlog item) -- at that point this
+    # should split into a separate, receipt-specific threshold rather than sharing one field.
+    person_id_threshold = models.DecimalField(
+        max_digits=20, decimal_places=2, default=Decimal("25000"),
+        help_text="⚖ Verify with tax advisor: individuals' national ID required at/above this invoice total "
+                   "(EGP). EGP 150,000 is officially confirmed for e-receipts only (v1.2) -- the invoice "
+                   "threshold itself is unpublished, so this default is kept conservative, not raised to match.")
     max_submission_days = models.PositiveSmallIntegerField(default=7, help_text="Warn when submission is later than this")
 
     def hosts(self):

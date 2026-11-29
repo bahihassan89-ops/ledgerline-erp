@@ -90,7 +90,7 @@ function EtaSettings() {
       </div>
       <h3>Rules (confirm with your tax advisor)</h3>
       <div className="grid form">
-        <Field label="Individuals: national ID required from (EGP)"><input className="num" value={data.person_id_threshold} onChange={(e) => set('person_id_threshold', e.target.value)} /></Field>
+        <Field label="Individuals: national ID required from (EGP)" hint="⚖ EGP 150,000 is confirmed for e-receipts only (v1.2) -- the invoice threshold is unpublished, so this stays conservative until your tax advisor confirms a figure for invoices"><input className="num" value={data.person_id_threshold} onChange={(e) => set('person_id_threshold', e.target.value)} /></Field>
         <Field label="Warn when not accepted after (days)"><input className="num" value={data.max_submission_days} onChange={(e) => set('max_submission_days', e.target.value)} /></Field>
       </div>
       <label className="check"><input type="checkbox" checked={data.auto_submit} onChange={(e) => set('auto_submit', e.target.checked)} />Submit automatically right after posting (otherwise the background worker submits)</label>
