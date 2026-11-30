@@ -8,10 +8,13 @@ const COMPANY_TYPES: [string, string][] = [
   ['manufacturing', 'Manufacturing'], ['trading', 'Trading'], ['services', 'Services'],
   ['agriculture', 'Agriculture'], ['other', 'Other'],
 ]
-const STEPS: [string, string][] = [['basic', 'Basic info'], ['modules', 'Modules'], ['review', 'Review & submit']]
+const STEPS: [string, string][] = [['basic', 'Basic info'], ['modules', 'Modules'], ['team', 'Team & approval limits'], ['review', 'Review & submit']]
 
 function blankForm() {
   return { name: '', name_ar: '', code: '', company_type: 'trading', country: '', currency: '', vat: '', fy_start_month: 1, year: new Date().getFullYear() }
+}
+function blankEmp() {
+  return { username: '', email: '', first_name: '', last_name: '', password: '', role_ids: [] as number[] }
 }
 
 // ------------------------------------------------------------------ provisioning wizard
@@ -38,7 +41,23 @@ export function CompanyProvisioning() {
   const saveModules = async () => {
     const codes = wiz.modules.filter((m: any) => m.enabled).map((m: any) => m.module_code)
     const r = await run(() => post(`/company-provisioning/${wiz.company.id}/modules/`, { module_codes: codes }), 'Modules saved')
-    if (r) setWiz({ ...wiz, modules: r, step: 'review' })
+    if (r) {
+      const [employees, roles] = await Promise.all([
+        get(`/company-provisioning/${wiz.company.id}/employees/`),
+        get(`/company-provisioning/${wiz.company.id}/roles/`),
+      ])
+      setWiz({ ...wiz, modules: r, employees, roles, newEmp: blankEmp(), step: 'team' })
+    }
+  }
+  const addEmployee = async () => {
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/employees/`, wiz.newEmp), 'Employee added')
+    if (r) setWiz({ ...wiz, employees: r, newEmp: blankEmp() })
+  }
+  const setRoleLimit = (id: number, value: string) =>
+    setWiz({ ...wiz, roles: wiz.roles.map((r: any) => r.id === id ? { ...r, approval_limit: value === '' ? null : value } : r) })
+  const saveRoleLimit = async (role: any) => {
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/roles/`, { role_id: role.id, approval_limit: role.approval_limit }), 'Approval limit saved')
+    if (r) setWiz({ ...wiz, roles: r })
   }
   const submit = async () => {
     const r = await run(() => post(`/company-provisioning/${wiz.company.id}/submit/`), 'Submitted for CEO approval')
@@ -64,6 +83,7 @@ export function CompanyProvisioning() {
             <button onClick={() => setWiz(null)}>Cancel</button>
             {wiz.step === 'basic' && <button className="primary" disabled={busy || !wiz.form.name || !wiz.form.code} onClick={createDraft}>Create draft</button>}
             {wiz.step === 'modules' && wiz.modules && <button className="primary" disabled={busy} onClick={saveModules}>Save & continue</button>}
+            {wiz.step === 'team' && <button className="primary" disabled={busy} onClick={() => setWiz({ ...wiz, step: 'review' })}>Continue</button>}
             {wiz.step === 'review' && <button className="primary" disabled={busy} onClick={submit}>Submit for CEO approval</button>}
           </>}>
           <div className="tabs" style={{ marginBottom: 12 }}>{STEPS.map(([k, l]) => <button key={k} className={wiz.step === k ? 'on' : ''} disabled>{l}</button>)}</div>
@@ -85,6 +105,60 @@ export function CompanyProvisioning() {
             {!registry.data && <div className="muted">Loading module catalog…</div>}
           </div>)}
 
+          {wiz.step === 'team' && <div className="stack">
+            <div>
+              <h4>Roles & approval limits</h4>
+              <table className="data">
+                <thead><tr><th>Role</th><th>Level</th><th>Approval limit</th><th></th></tr></thead>
+                <tbody>
+                  {(wiz.roles || []).map((r: any) => (
+                    <tr key={r.id}>
+                      <td>{r.name}</td>
+                      <td>L{r.level}</td>
+                      <td><input className="num" placeholder="Unlimited" value={r.approval_limit ?? ''} onChange={(e) => setRoleLimit(r.id, e.target.value)} /></td>
+                      <td><button disabled={busy} onClick={() => saveRoleLimit(r)}>Save</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <h4>Team ({(wiz.employees || []).length})</h4>
+              <table className="data">
+                <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Roles</th></tr></thead>
+                <tbody>
+                  {(wiz.employees || []).map((e: any) => (
+                    <tr key={e.id}>
+                      <td className="mono">{e.username}</td>
+                      <td>{[e.first_name, e.last_name].filter(Boolean).join(' ')}</td>
+                      <td>{e.email}</td>
+                      <td>{(e.roles || []).map((x: any) => x.name).join(', ')}</td>
+                    </tr>
+                  ))}
+                  {(wiz.employees || []).length === 0 && <tr><td colSpan={4} className="muted">No one staffed yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <h4>Add an employee</h4>
+              <div className="grid form">
+                <Field label="Username"><input value={wiz.newEmp.username} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, username: e.target.value } })} /></Field>
+                <Field label="Email"><input value={wiz.newEmp.email} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, email: e.target.value } })} /></Field>
+                <Field label="First name"><input value={wiz.newEmp.first_name} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, first_name: e.target.value } })} /></Field>
+                <Field label="Last name"><input value={wiz.newEmp.last_name} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, last_name: e.target.value } })} /></Field>
+                <Field label="Password"><input type="password" value={wiz.newEmp.password} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, password: e.target.value } })} /></Field>
+              </div>
+              <Field label="Roles">{(wiz.roles || []).map((r: any) => (
+                <label key={r.id} className="check">
+                  <input type="checkbox" checked={wiz.newEmp.role_ids.includes(r.id)}
+                    onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, role_ids: e.target.checked ? [...wiz.newEmp.role_ids, r.id] : wiz.newEmp.role_ids.filter((i: number) => i !== r.id) } })} />
+                  {r.name} <span className="muted">L{r.level}</span>
+                </label>
+              ))}</Field>
+              <button className="primary" disabled={busy || !wiz.newEmp.username || !wiz.newEmp.password} onClick={addEmployee}>+ Add employee</button>
+            </div>
+          </div>}
+
           {wiz.step === 'review' && <div className="stack">
             <div className="alert warn">Once submitted, this company waits for CEO approval before it becomes active and usable.</div>
             <dl className="kv">
@@ -92,6 +166,7 @@ export function CompanyProvisioning() {
               <dt>Code</dt><dd className="mono">{wiz.company.code}</dd>
               <dt>Type</dt><dd>{label(wiz.company.company_type)}</dd>
               <dt>Enabled modules</dt><dd>{(wiz.modules || []).filter((m: any) => m.enabled).map((m: any) => m.description || label(m.module_code)).join(', ')}</dd>
+              <dt>Team</dt><dd>{(wiz.employees || []).length} employee(s) staffed</dd>
             </dl>
           </div>}
         </Modal>
