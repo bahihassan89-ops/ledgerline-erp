@@ -13,6 +13,7 @@ from .serializers import PurchaseOrderSerializer
 
 
 class PurchaseOrderViewSet(CompanyViewSet):
+    module_code = "purchasing"
     queryset = PurchaseOrder.objects.select_related("partner").prefetch_related("lines__product")
     serializer_class = PurchaseOrderSerializer
     perms = {"list": "purchasing.order.view", "create": "purchasing.order.create",

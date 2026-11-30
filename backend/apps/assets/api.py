@@ -61,6 +61,7 @@ class AssetSerializer(CompanyScopedSerializer):
 
 
 class AssetCategoryViewSet(CompanyViewSet):
+    module_code = "assets"
     queryset = AssetCategory.objects.all()
     serializer_class = AssetCategorySerializer
     perms = {"list": "assets.asset.view", "*": "assets.asset.manage"}
@@ -68,6 +69,7 @@ class AssetCategoryViewSet(CompanyViewSet):
 
 
 class AssetViewSet(CompanyViewSet):
+    module_code = "assets"
     queryset = Asset.objects.select_related("category", "bill_line__invoice")
     serializer_class = AssetSerializer
     perms = {"list": "assets.asset.view", "schedule": "assets.asset.view", "register": "assets.asset.view",

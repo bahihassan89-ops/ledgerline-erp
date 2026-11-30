@@ -250,4 +250,12 @@ def setup(company, vat, year, egypt=None):
     from apps.assets.services import ensure_default_categories
     ensure_default_categories(company, acc)
     create_fiscal_year(company, year)
+    # Every module enabled by default: setup() is the bootstrap shared by the standalone CLI
+    # command, tests and create_draft_company() -- callers that want a narrower module set (the
+    # provisioning wizard, via DEFAULT_MODULES_BY_TYPE) call set_modules() again afterward to
+    # restrict it. Without this, a company created here would have zero CompanyModule rows and
+    # get PermissionDenied from every module-gated ViewSet (apps.iam.access.ErpPermission).
+    from apps.core.modules import MODULE_REGISTRY
+    from apps.core.services import set_modules
+    set_modules(company, list(MODULE_REGISTRY))
     return acc, J, taxes

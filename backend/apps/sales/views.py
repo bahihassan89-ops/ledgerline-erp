@@ -13,6 +13,7 @@ from .serializers import SalesOrderSerializer
 
 
 class SalesOrderViewSet(CompanyViewSet):
+    module_code = "sales"
     queryset = SalesOrder.objects.select_related("partner").prefetch_related("lines__product")
     serializer_class = SalesOrderSerializer
     perms = {"list": "sales.order.view", "create": "sales.order.create", "update": "sales.order.create",

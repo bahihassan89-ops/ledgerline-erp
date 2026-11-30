@@ -195,6 +195,7 @@ class MoSerializer(CompanyScopedSerializer):
 
 
 class WorkCenterViewSet(CompanyViewSet):
+    module_code = "manufacturing"
     queryset = WorkCenter.objects.all()
     serializer_class = WorkCenterSerializer
     perms = {"list": "manufacturing.order.view", "load": "manufacturing.order.view", "*": "manufacturing.bom.manage"}
@@ -213,6 +214,7 @@ class WorkCenterViewSet(CompanyViewSet):
 
 
 class WorkCenterCalendarExceptionViewSet(CompanyViewSet):
+    module_code = "manufacturing"
     queryset = WorkCenterCalendarException.objects.select_related("work_center")
     serializer_class = WorkCenterCalendarExceptionSerializer
     perms = {"list": "manufacturing.order.view", "*": "manufacturing.bom.manage"}
@@ -221,6 +223,7 @@ class WorkCenterCalendarExceptionViewSet(CompanyViewSet):
 
 
 class BomViewSet(CompanyViewSet):
+    module_code = "manufacturing"
     queryset = Bom.objects.select_related("product").prefetch_related("components__product", "operations")
     serializer_class = BomSerializer
     perms = {"list": "manufacturing.order.view", "revise": "manufacturing.bom.manage", "*": "manufacturing.bom.manage"}
@@ -236,6 +239,7 @@ class BomViewSet(CompanyViewSet):
 
 
 class ManufacturingOrderViewSet(CompanyViewSet):
+    module_code = "manufacturing"
     queryset = ManufacturingOrder.objects.select_related("product").prefetch_related("components__product",
                                                                                      "operations__work_center")
     serializer_class = MoSerializer
