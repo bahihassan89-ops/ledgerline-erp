@@ -64,6 +64,17 @@ class ConsolidationMethod(models.TextChoices):
     NONE = "none", "Not consolidated"
 
 
+class B2CEreceiptStatus(models.TextChoices):
+    # B2C e-receipts (منظومة الإيصال الإلكتروني) are a separate ETA system from e-invoicing --
+    # a named-taxpayer mandate (see Decision 361/2025), not a blanket rule for every company that
+    # sells to consumers, and not built in this ERP yet (see ACCOUNTING_DESIGN.md §13.7). Left
+    # UNKNOWN by default so the question is never silently skipped: approve_company() refuses to
+    # activate a company while it's unanswered (see apps.core.services.approve_company).
+    UNKNOWN = "unknown", "Not yet checked"
+    NOT_APPLICABLE = "not_applicable", "Tax registration number is not on an ETA e-receipt taxpayer list"
+    APPLICABLE = "applicable", "On an ETA e-receipt taxpayer list -- see note for how B2C receipts are issued"
+
+
 class Company(TimeStamped):
     name = models.CharField(max_length=200)
     name_ar = models.CharField(max_length=200, blank=True)
@@ -94,6 +105,22 @@ class Company(TimeStamped):
                                     related_name="+")
     approved_at = models.DateTimeField(null=True, blank=True)
     rejected_reason = models.CharField(max_length=255, blank=True)
+    # B2C e-receipt (منظومة الإيصال الإلكتروني) applicability -- a separate, named-taxpayer ETA
+    # mandate (see Decision 361/2025) that is not built in this system yet (ACCOUNTING_DESIGN.md
+    # §13.7). Defaults to UNKNOWN on every company, including ones created before this field
+    # existed, so the question is explicit rather than silently assumed -- approve_company()
+    # blocks go-live while it is UNKNOWN (see apps.core.services).
+    b2c_ereceipt_status = models.CharField(
+        max_length=20, choices=B2CEreceiptStatus.choices, default=B2CEreceiptStatus.UNKNOWN,
+        help_text="⚖ Check this company's tax registration number against ETA's published e-receipt "
+                   "taxpayer lists before go-live.")
+    b2c_ereceipt_note = models.TextField(
+        blank=True, help_text="Required when APPLICABLE: how B2C e-receipts are issued (a separate POS/ETA "
+                              "integration outside this system, or an accepted manual/paper-receipt gap) "
+                              "and who confirmed it.")
+    b2c_ereceipt_checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    b2c_ereceipt_checked_at = models.DateTimeField(null=True, blank=True)
     # Group-structure fields for consolidation. `parent` is the immediate holding company;
     # `ownership_pct` is the parent's economic interest in this company (drives the NCI
     # split); `consolidation_method` tells the group-reports engine how to treat this entity

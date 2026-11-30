@@ -188,3 +188,37 @@ def test_tax_rate_change_request_flow_via_api(eg):
     assert r.status_code == 200, r.content[:300]
     tax.refresh_from_db()
     assert tax.rate == 15
+
+
+def test_b2c_ereceipt_gate_blocks_company_approval_via_api(eg):
+    # Item #4 (FC flagged, ACCOUNTING_DESIGN.md §13.7): a company can't be CEO-approved into
+    # go-live while the B2C e-receipt applicability question is still unanswered.
+    from apps.iam.models import GlobalRole, User
+
+    ceo = User.objects.create_user(username="eg_ceo", email="eg_ceo@t.local", password=PWD)
+    ceo.global_roles.add(GlobalRole.objects.get(name="CEO"))
+    cl = APIClient()
+    cl.force_authenticate(ceo)
+
+    r = cl.post("/api/company-provisioning/", {"name": "B2C Go-Live Co", "code": "b2capi1",
+                                               "company_type": "trading", "country": "EG"}, format="json")
+    assert r.status_code == 201, r.content[:300]
+    cid = r.data["id"]
+    assert r.data["b2c_ereceipt_status"] == "unknown"
+
+    r = cl.post(f"/api/company-provisioning/{cid}/submit/")
+    assert r.status_code == 200, r.content[:300]
+
+    r = cl.post(f"/api/company-approvals/{cid}/approve/")
+    assert r.status_code == 422, r.content[:300]
+    assert "B2C e-receipt" in r.content.decode()
+
+    r = cl.post(f"/api/company-provisioning/{cid}/b2c-ereceipt/", {"status": "applicable"}, format="json")
+    assert r.status_code == 422, r.content[:300]  # note required when applicable -- BusinessError, not a serializer error
+
+    r = cl.post(f"/api/company-provisioning/{cid}/b2c-ereceipt/",
+               {"status": "not_applicable"}, format="json")
+    assert r.status_code == 200 and r.data["b2c_ereceipt_status"] == "not_applicable", r.content[:300]
+
+    r = cl.post(f"/api/company-approvals/{cid}/approve/")
+    assert r.status_code == 200, r.content[:300]

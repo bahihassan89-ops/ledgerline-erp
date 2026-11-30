@@ -27,9 +27,10 @@ from .exceptions import BusinessError
 from .models import (AuditLog, Branch, Company, CompanyModule, CompanyState, CostCenter, Currency, ExchangeRate,
                      Notification, PushSubscription)
 from .modules import MODULE_REGISTRY
-from .serializers import (AuditLogSerializer, BranchSerializer, CompanyDraftCreateSerializer, CompanyLiteSerializer,
-                          CompanyModuleSerializer, CompanyProvisioningSerializer, CompanySerializer,
-                          CostCenterSerializer, CurrencySerializer, ExchangeRateSerializer, NotificationSerializer,
+from .serializers import (AuditLogSerializer, B2CEreceiptStatusSerializer, BranchSerializer,
+                          CompanyDraftCreateSerializer, CompanyLiteSerializer, CompanyModuleSerializer,
+                          CompanyProvisioningSerializer, CompanySerializer, CostCenterSerializer,
+                          CurrencySerializer, ExchangeRateSerializer, NotificationSerializer,
                           PushSubscriptionSerializer, RejectCompanySerializer)
 
 
@@ -60,7 +61,7 @@ class CompanyViewSetCurrent(mixins.RetrieveModelMixin, mixins.UpdateModelMixin, 
     serializer_class = CompanySerializer
     permission_classes = [ErpPermission]
     perms = {"list": "core.company.view", "current": ["core.company.view", "ledger.account.view"],
-             "update": "core.company.manage"}
+             "update": "core.company.manage", "b2c_ereceipt": "core.company.manage"}
 
     def get_object(self):
         return resolve_company(self.request)
@@ -75,6 +76,17 @@ class CompanyViewSetCurrent(mixins.RetrieveModelMixin, mixins.UpdateModelMixin, 
             s.is_valid(raise_exception=True)
             s.save()
             return Response(s.data)
+        return Response(self.get_serializer(company).data)
+
+    @action(detail=False, methods=["get", "post"], url_path="b2c-ereceipt")
+    def b2c_ereceipt(self, request):
+        """Same determination as CompanyProvisioningViewSet.b2c_ereceipt, but for an already-live
+        company -- ETA's e-receipt taxpayer lists can add a company after go-live too."""
+        company = self.get_object()
+        if request.method == "POST":
+            s = B2CEreceiptStatusSerializer(data=request.data)
+            s.is_valid(raise_exception=True)
+            services.set_b2c_ereceipt_status(company, request.user, **s.validated_data)
         return Response(self.get_serializer(company).data)
 
 
@@ -127,7 +139,8 @@ class CompanyProvisioningViewSet(viewsets.ModelViewSet):
                     "update": "company.create", "partial_update": "company.create",
                     "module_registry": "company.create",
                     "modules": "company.module.manage", "submit": "company.submit",
-                    "employees": "membership.grant_any_company", "roles": "membership.grant_any_company"}
+                    "employees": "membership.grant_any_company", "roles": "membership.grant_any_company",
+                    "b2c_ereceipt": "company.create"}
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
@@ -192,6 +205,18 @@ class CompanyProvisioningViewSet(viewsets.ModelViewSet):
             role.approval_limit = None if limit in (None, "") else limit
             role.save(update_fields=["approval_limit"])
         return Response(RoleSerializer(Role.objects.filter(company=company).order_by("level"), many=True).data)
+
+    @action(detail=True, methods=["get", "post"], url_path="b2c-ereceipt")
+    def b2c_ereceipt(self, request, pk=None):
+        """Record whether this company's tax registration number is on an ETA B2C e-receipt
+        taxpayer list (see ACCOUNTING_DESIGN.md §13.7) -- approve_company() refuses to activate
+        the company while this is left UNKNOWN."""
+        company = self.get_object()
+        if request.method == "POST":
+            s = B2CEreceiptStatusSerializer(data=request.data)
+            s.is_valid(raise_exception=True)
+            services.set_b2c_ereceipt_status(company, request.user, **s.validated_data)
+        return Response(self.get_serializer(company).data)
 
 
 class CompanyApprovalViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):

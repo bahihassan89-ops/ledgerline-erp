@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
-from .models import (AuditLog, Branch, Company, CompanyModule, CompanyType, CostCenter, Currency, ExchangeRate,
-                     Notification, PushSubscription)
+from .models import (AuditLog, B2CEreceiptStatus, Branch, Company, CompanyModule, CompanyType, CostCenter, Currency,
+                     ExchangeRate, Notification, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers_base import CompanyScopedSerializer
 
@@ -22,14 +22,19 @@ class CompanyLiteSerializer(serializers.ModelSerializer):
 
 class CompanySerializer(serializers.ModelSerializer):
     parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
+    b2c_ereceipt_checked_by_name = serializers.CharField(source="b2c_ereceipt_checked_by.username",
+                                                          read_only=True, default=None)
 
     class Meta:
         model = Company
         fields = ["id", "name", "name_ar", "legal_name", "code", "tax_number", "registration_number", "tax_office",
                   "base_currency",
                   "country", "address", "fiscal_year_start_month", "lock_date", "bill_price_tolerance_pct", "active",
-                  "parent", "parent_name", "ownership_pct", "consolidation_method"]
-        read_only_fields = ["code", "base_currency", "active"]
+                  "parent", "parent_name", "ownership_pct", "consolidation_method",
+                  "b2c_ereceipt_status", "b2c_ereceipt_note", "b2c_ereceipt_checked_by_name",
+                  "b2c_ereceipt_checked_at"]
+        read_only_fields = ["code", "base_currency", "active",
+                            "b2c_ereceipt_status", "b2c_ereceipt_note", "b2c_ereceipt_checked_at"]
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -97,9 +102,19 @@ class CompanyProvisioningSerializer(serializers.ModelSerializer):
         model = Company
         fields = ["id", "name", "name_ar", "legal_name", "code", "country", "base_currency", "company_type",
                   "state", "active", "fiscal_year_start_month", "submitted_by", "submitted_at", "approved_by",
-                  "approved_at", "rejected_reason", "created_at"]
+                  "approved_at", "rejected_reason", "created_at",
+                  "b2c_ereceipt_status", "b2c_ereceipt_note", "b2c_ereceipt_checked_at"]
         read_only_fields = ["id", "code", "base_currency", "state", "active", "submitted_by", "submitted_at",
-                            "approved_by", "approved_at", "rejected_reason", "created_at"]
+                            "approved_by", "approved_at", "rejected_reason", "created_at",
+                            "b2c_ereceipt_status", "b2c_ereceipt_note", "b2c_ereceipt_checked_at"]
+
+
+class B2CEreceiptStatusSerializer(serializers.Serializer):
+    """Input for recording a company's B2C e-receipt applicability determination -- see
+    apps.core.services.set_b2c_ereceipt_status. Not a ModelSerializer: checked_by/checked_at are
+    always stamped from the request, never client-supplied."""
+    status = serializers.ChoiceField(choices=B2CEreceiptStatus.choices)
+    note = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class CompanyModuleSerializer(serializers.ModelSerializer):

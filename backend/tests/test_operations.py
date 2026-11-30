@@ -6,8 +6,9 @@ from apps.approvals import services as approvals
 from apps.approvals.models import ApprovalRequest
 from apps.billing import services as billing
 from apps.billing.models import Invoice, InvoiceLine, Payment
+from apps.core import services as core_services
 from apps.core.exceptions import BusinessError
-from apps.core.models import ExchangeRate
+from apps.core.models import B2CEreceiptStatus, ExchangeRate
 from apps.einvoice import services as einvoice
 from apps.einvoice.models import EtaSettings, EtaSettingsChangeRequest
 from apps.inventory import services as stock
@@ -756,3 +757,51 @@ def test_eta_settings_change_rejects_secret_fields_and_unsigned_prod(env):
         einvoice.request_eta_settings_change(env.c, env.controller, {})
     # Clean up the change request rows this test may have left in a non-"done" state.
     EtaSettingsChangeRequest.objects.filter(company=env.c).delete()
+
+
+def test_approve_company_blocks_until_b2c_ereceipt_status_checked(env):
+    # Item #4 (FC flagged, ACCOUNTING_DESIGN.md §13.7): B2C e-receipts are a separate,
+    # named-taxpayer ETA mandate this system doesn't implement -- a company must not reach
+    # go-live with the question of whether it applies left silently unanswered.
+    company = core_services.create_draft_company(
+        env.cfo, name="New Co", code="b2cnew1", company_type="trading", country="EG")
+    core_services.submit_company(company, env.cfo)
+
+    with pytest.raises(BusinessError, match="B2C e-receipt"):
+        core_services.approve_company(company, env.cfo)
+
+    core_services.set_b2c_ereceipt_status(company, env.cfo, status=B2CEreceiptStatus.NOT_APPLICABLE)
+    company.refresh_from_db()
+    assert company.b2c_ereceipt_checked_by_id == env.cfo.pk
+    assert company.b2c_ereceipt_checked_at is not None
+
+    core_services.approve_company(company, env.cfo)
+    company.refresh_from_db()
+    assert company.state == "active" and company.active
+
+
+def test_b2c_ereceipt_applicable_requires_a_note(env):
+    company = core_services.create_draft_company(
+        env.cfo, name="New Co 2", code="b2cnew2", company_type="trading", country="EG")
+    with pytest.raises(BusinessError, match="A note is required"):
+        core_services.set_b2c_ereceipt_status(company, env.cfo, status=B2CEreceiptStatus.APPLICABLE)
+
+    core_services.set_b2c_ereceipt_status(
+        company, env.cfo, status=B2CEreceiptStatus.APPLICABLE,
+        note="On the 361/2025 taxpayer list; POS vendor issues e-receipts directly outside this system.")
+    company.refresh_from_db()
+    assert company.b2c_ereceipt_status == B2CEreceiptStatus.APPLICABLE
+
+    # Explicitly answered (even though "applicable") is enough to unblock go-live -- the gate is
+    # about forcing a recorded decision, not about forbidding B2C sellers from going live.
+    core_services.submit_company(company, env.cfo)
+    core_services.approve_company(company, env.cfo)
+    company.refresh_from_db()
+    assert company.state == "active"
+
+
+def test_b2c_ereceipt_status_rejects_unknown_code(env):
+    company = core_services.create_draft_company(
+        env.cfo, name="New Co 3", code="b2cnew3", company_type="trading", country="EG")
+    with pytest.raises(BusinessError, match="Unknown status"):
+        core_services.set_b2c_ereceipt_status(company, env.cfo, status="not_a_real_status")

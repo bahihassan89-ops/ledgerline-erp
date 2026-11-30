@@ -15,7 +15,7 @@ from apps.core.management.commands.setup_company import ensure_currencies, setup
 from apps.core.modules import DEFAULT_MODULES_BY_TYPE, MODULE_REGISTRY
 
 from . import audit, notify
-from .models import Company, CompanyModule, CompanyState, Currency
+from .models import B2CEreceiptStatus, Company, CompanyModule, CompanyState, Currency
 
 
 def create_draft_company(user, *, name, code, company_type, country="", currency=None, vat=None,
@@ -110,8 +110,36 @@ def _grant_submitter_membership(company):
         membership.save(update_fields=["active"])
 
 
+def set_b2c_ereceipt_status(company, user, *, status, note=""):
+    """Record an explicit determination of whether this company's B2C e-receipt obligation
+    (منظومة الإيصال الإلكتروني, a separate ETA mandate from e-invoicing -- see
+    ACCOUNTING_DESIGN.md §13.7) applies, instead of leaving it an unaddressed assumption.
+    Called from the provisioning flow (Controller, before go-live) and from company settings
+    (CFO, if ETA's taxpayer lists change later)."""
+    if status not in B2CEreceiptStatus.values:
+        raise BusinessError(f"Unknown status '{status}'.", "unknown_status")
+    if status == B2CEreceiptStatus.APPLICABLE and not note.strip():
+        raise BusinessError(
+            "A note is required when the company is on an ETA e-receipt taxpayer list -- explain how B2C "
+            "e-receipts are issued (a separate POS/ETA integration, or an accepted manual/paper-receipt gap) "
+            "while this system does not yet support them.", "note_required")
+    company.b2c_ereceipt_status = status
+    company.b2c_ereceipt_note = note
+    company.b2c_ereceipt_checked_by = user
+    company.b2c_ereceipt_checked_at = timezone.now()
+    company.save(update_fields=["b2c_ereceipt_status", "b2c_ereceipt_note", "b2c_ereceipt_checked_by",
+                                "b2c_ereceipt_checked_at"])
+    audit.record("b2c_ereceipt_status_set", company, {"status": status}, company_id=company.pk)
+    return company
+
+
 def approve_company(company, user):
     _require_state(company, CompanyState.PENDING_APPROVAL)
+    if company.b2c_ereceipt_status == B2CEreceiptStatus.UNKNOWN:
+        raise BusinessError(
+            "B2C e-receipt applicability has not been checked for this company -- confirm whether its tax "
+            "registration number is on an ETA e-receipt taxpayer list (see ACCOUNTING_DESIGN.md §13.7) "
+            "before approving.", "b2c_ereceipt_unknown")
     company.state = CompanyState.ACTIVE
     company.active = True
     company.approved_by = user

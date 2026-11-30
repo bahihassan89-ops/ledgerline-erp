@@ -288,7 +288,8 @@ codes against the decision in force (sources reviewed cite Ministerial Decree 40
 ### 13.1 Scope
 Customer **invoices (I)**, **credit notes (C)** and **debit notes (D)** are e-invoiced to the
 Egyptian Tax Authority (ETA) when posted. Opening items imported at go-live are not. B2C
-**e-receipts** (POS) are not covered (§22).
+**e-receipts** (a separate ETA system, not e-invoicing) are not covered — see §13.7 and §22 for
+scope, applicability and go-live risk.
 
 ### 13.2 One-time setup
 1. On the ETA portal, register the ERP under the taxpayer profile and obtain the **client ID and secret** (pre-production first).
@@ -331,6 +332,56 @@ The worker can pull e-invoices that vendors issued to the company's tax number a
 to posted vendor bills (vendor tax number + vendor invoice number). Unmatched documents appear on
 the close checklist: they are either missing bills or invoices the company should dispute — and
 input VAT on non-e-invoiced purchases is at risk.
+
+### 13.7 B2C e-receipts (منظومة الإيصال الإلكتروني) — not implemented, named-taxpayer mandate
+
+**This is a separate ETA system from e-invoicing above**, not an extension of it: a different API
+(`eReceipt`, OAuth2.0), different document schema (Receipt v1.2), and a different registration step.
+It covers sales **to final consumers** (B2C) that are *not* otherwise e-invoiced, typically at a
+point of sale / cash register.
+
+**Who it applies to — this is not automatic for every company that sells to consumers.** ETA has
+rolled it out in named-taxpayer phases since 1 July 2022 (Decision 289/2022, 153 companies) through
+nine main phases to date. **Decision 361/2025** is the first sub-phase of the ninth main phase:
+taxpayers specifically listed in that decision (covering supermarkets and other previously-unlisted
+activities in Greater Cairo and Alexandria) became obligated to issue e-receipts **from 15 November
+2025**. A company is in scope only if **its own tax registration number appears on the taxpayer list
+attached to an ETA decision** — check the company's tax number against the published lists (ETA
+portal / tax advisor) before assuming this applies, and don't assume it doesn't apply just because
+the company isn't a supermarket — "all other activities not yet obligated in prior phases" is a
+broad catch-all in Decision 361/2025's geographic scope.
+
+**If a go-live company is on such a list, this is a hard go-live blocker for its B2C sales**, not a
+nice-to-have: Article 37 of the Unified Tax Procedures Law requires the prescribed receipt data, and
+missing/incomplete data carries the same Art. 71 penalty as e-invoicing (EGP 20,000–100,000).
+
+**What it requires (not yet built in this system):**
+* **POS/device registration**: each point of sale (or this ERP acting as a "virtual POS") must be
+  registered on ETA's POS portal against the taxpayer's branch and an approved device model;
+  unapproved devices can require inspection.
+* **UUID chaining**: every receipt carries its own UUID plus the **previous receipt's UUID** from
+  the *same* POS, forming a verifiable chain — this is different from e-invoicing, where documents
+  are independent. A gap or wrong predecessor in the chain is itself a compliance problem.
+* **QR code** on the customer's printed copy, so the receipt can be looked up on ETA's system.
+* **Minimum data** per receipt: seller name/address/registration number, branch identifier, POS
+  serial number, activity code, serial number and issue date of the receipt, item description/
+  quantity/value (with GS1 or ETA-approved EGS item codes), tax category and amount, total value,
+  payment method, and — separately from the e-invoice threshold above — the **buyer's national ID
+  once the receipt total reaches EGP 150,000** (this figure, unlike the e-invoice threshold, is
+  officially published for Receipt v1.2; do not reuse the EGP 25,000 e-invoice default for receipts).
+* **Submission**: batched JSON to the eReceipt API (up to 500 receipts / 1.5MB per batch, up to 300
+  lines per receipt); ETA's stated principle is immediate transmission at the point of sale, with a
+  24-hour allowance in the current framework — confirm the live rule with your tax advisor before
+  relying on the 24h figure.
+
+**Current state**: none of the above exists in this system — no receipt document type, no POS/device
+registration, no UUID-chain tracking, no eReceipt API client. Building it correctly is comparable in
+scope to the original e-invoicing integration (§13.2–13.5) and should not be attempted from this
+handbook's summary alone — the eReceipt JSON schema and OAuth flow need to be taken from ETA's
+current technical spec directly. **Action before go-live**: confirm for each company going live
+whether its tax registration number is on a published ETA e-receipt taxpayer list; if so, this
+module must be built (or a manual/paper-receipt fallback consciously accepted and documented as a
+known compliance gap) before that company processes B2C sales. See §22.
 
 ## 14. Banking, bank reconciliation and cheques
 
@@ -473,7 +524,8 @@ Templates for every CSV are downloadable from the Imports page. A spreadsheet jo
 | Withholding rates | 1% contracting & supplies, 3% services, 5% commissions | Taxes |
 | Withholding ETA codes | W001, W002, W004, W011 | Taxes |
 | Withholding threshold | EGP 300 per document | Taxes → *Withholding from amount* |
-| Individuals' national-ID threshold on e-invoices | EGP 25,000 (invoice-specific figure unpublished; EGP 150,000 confirmed for e-receipts v1.2 only) | ETA settings |
+| Individuals' national-ID threshold on e-invoices | EGP 25,000 (conservative default; the invoice-specific figure is unpublished — do not confuse with the e-receipt threshold below) | ETA settings |
+| Individuals' national-ID threshold on e-receipts (not yet implemented, §13.7) | EGP 150,000 (officially published for Receipt v1.2) | — |
 | E-invoice submission warning | Same-day (0 days) | ETA settings |
 | E-invoice cancellation/rejection window | 72h invoices / 24h credit-debit notes | ETA settings |
 | Tax depreciation rates | 5% buildings, 10% intangibles, 50% computers/software, 25% other | Asset categories |
@@ -485,7 +537,13 @@ Templates for every CSV are downloadable from the Imports page. A spreadsheet jo
 
 ## 22. Known limitations and roadmap
 
-* **B2C e-receipts** (POS e-receipt system) — not included; required if the company sells to consumers through points of sale.
+* **B2C e-receipts** (منظومة الإيصال الإلكتروني, a separate ETA system from e-invoicing — see §13.7)
+  — not included. Not a blanket requirement for every company that sells to consumers: ETA mandates
+  it per named taxpayer, by phase (most recently **Decision 361/2025**, effective 15 November 2025,
+  covering supermarkets and other newly-obligated activities in Greater Cairo/Alexandria). **Before
+  go-live, check each company's tax registration number against ETA's published e-receipt taxpayer
+  lists** — if a go-live company is listed, this module is a go-live blocker for its B2C sales, not
+  a roadmap item (same Art. 71 penalty exposure as e-invoicing, EGP 20,000–100,000).
 * **Table tax** (ضريبة الجدول, T2/T3) and other ETA tax types (stamp tax T5–T6, entertainment, etc.) — not calculated; only VAT (T1) and withholding (T4).
 * **Payroll** (salary tax, social insurance Law 148/2019) — not included; post payroll summaries via the journal import.
 * **Deferred tax** — not computed; use the tax-depreciation report as the input.
