@@ -19,9 +19,10 @@ from apps.iam.access import ErpPermission, GlobalPermission, has_perm, require, 
 
 from . import reports, services
 from .models import (Account, EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine, PeriodState,
-                     Tax)
+                     Tax, TaxRateChangeRequest)
 from .serializers import (AccountingSettingsSerializer, AccountSerializer, FiscalPeriodSerializer,
-                          FiscalYearSerializer, JournalEntrySerializer, JournalSerializer, TaxSerializer)
+                          FiscalYearSerializer, JournalEntrySerializer, JournalSerializer, TaxRateChangeRequestSerializer,
+                          TaxSerializer)
 
 
 def parse_date(value, default=None, name="date"):
@@ -80,6 +81,32 @@ class TaxViewSet(CompanyViewSet):
     perms = {"list": "authenticated", "*": "ledger.tax.manage"}
     filterset_fields = ["scope", "active", "kind"]
     pagination_class = None
+
+
+class TaxRateChangeRequestViewSet(CompanyViewSet):
+    """Maker-checker workflow for tax-rate changes (item #3). Creating a request here never
+    touches Tax.rate -- it only takes effect once `decide` (the generic apps.approvals endpoint)
+    approves it AND `apply` below has run. See apps.ledger.services for the full rationale."""
+    queryset = TaxRateChangeRequest.objects.select_related("tax")
+    serializer_class = TaxRateChangeRequestSerializer
+    http_method_names = ["get", "post", "head", "options"]
+    perms = {"list": "authenticated", "retrieve": "authenticated", "create": "ledger.tax.manage",
+             "apply": "ledger.tax.manage"}
+    filterset_fields = ["tax", "state"]
+
+    def create(self, request, *args, **kwargs):
+        s = self.get_serializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        v = s.validated_data
+        tax = get_object_or_404(Tax, pk=v["tax"].pk, company=self.company)
+        req = services.request_tax_rate_change(tax, request.user, proposed_rate=v["proposed_rate"],
+                                                reason=v.get("reason", ""))
+        return Response(self.get_serializer(req).data, status=201)
+
+    @action(detail=True, methods=["post"])
+    def apply(self, request, pk=None):
+        services.apply_tax_rate_change(self.get_object(), request.user)
+        return Response(self.get_serializer(self.get_object()).data)
 
 
 class FiscalYearViewSet(CompanyReadOnlyViewSet):

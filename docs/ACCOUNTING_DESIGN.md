@@ -421,8 +421,8 @@ Permissions (75) are fine-grained codes; roles bundle them with a **managerial l
 | 1 | Accounting Clerk | Drafts of entries, invoices, bills, orders, payments; view reports | 0 |
 | 2 | Accountant | Post entries, invoices, bills, payments; confirm orders; stock moves; cheques; bank reconciliation; ETA submission; production orders | 100,000 |
 | 3 | Senior Accountant | + reversals, credit/debit notes, master data, stock adjustments, assets, landed costs, recurring entries, BOMs, ETA cancellation | 500,000 |
-| 4 | Financial Controller | + chart of accounts, journals, taxes, periods (close), post into closed period, depreciation run, disposals, FX revaluation, imports, budgets, ETA settings, credit limits, audit log | 2,500,000 |
-| 5 | CFO / Finance Director | + lock periods, year-end close, company settings | unlimited |
+| 4 | Financial Controller | + chart of accounts, journals, taxes, periods (close), post into closed period, depreciation run, disposals, FX revaluation, imports, budgets, ETA settings (day-to-day connection), credit limits | 2,500,000 |
+| 5 | CFO / Finance Director | + lock periods, year-end close, company settings, audit log, approve tax-rate/ETA-settings changes | unlimited |
 | 0 | Auditor | Read-only everything + audit trail | — |
 | 0 | System Administrator | Users, roles, integrations — **no accounting rights** | — |
 

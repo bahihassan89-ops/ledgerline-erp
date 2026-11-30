@@ -19,14 +19,15 @@ from apps.inventory.views import (InventoryCountViewSet, LotViewSet, ProductCate
                                   SerialNumberViewSet, StockMoveViewSet, StockQuantViewSet, WarehouseViewSet)
 from apps.ledger.dashboard import DashboardView
 from apps.ledger.views import (AccountingSettingsView, AccountViewSet, FiscalPeriodViewSet, FiscalYearViewSet,
-                               GlobalReportView, JournalEntryViewSet, JournalViewSet, ReportView, TaxViewSet)
+                               GlobalReportView, JournalEntryViewSet, JournalViewSet, ReportView,
+                               TaxRateChangeRequestViewSet, TaxViewSet)
 from apps.partners.views import PartnerBankChangeRequestViewSet, PartnerViewSet, PaymentTermViewSet
 from apps.purchasing.views import PurchaseOrderViewSet
 from apps.sales.views import SalesOrderViewSet
 from apps.assets.api import AssetCategoryViewSet, AssetViewSet
 from apps.banking.api import BankStatementViewSet
 from apps.core.attachments import AttachmentViewSet
-from apps.einvoice.api import EtaDocumentViewSet, EtaSettingsView
+from apps.einvoice.api import EtaDocumentViewSet, EtaSettingsChangeRequestViewSet, EtaSettingsView
 from apps.inventory.views import LandedCostViewSet
 from apps.ledger.period_views import ChecklistView, ImportView, RevaluationView
 from apps.manufacturing.api import (BomViewSet, ManufacturingOrderViewSet, WorkCenterCalendarExceptionViewSet,
@@ -47,6 +48,7 @@ r.register("teams", TeamViewSet)
 r.register("accounts", AccountViewSet)
 r.register("journals", JournalViewSet)
 r.register("taxes", TaxViewSet)
+r.register("tax-rate-change-requests", TaxRateChangeRequestViewSet)
 r.register("fiscal-years", FiscalYearViewSet)
 r.register("fiscal-periods", FiscalPeriodViewSet)
 r.register("journal-entries", JournalEntryViewSet)
@@ -77,6 +79,7 @@ r.register("assets", AssetViewSet)
 r.register("bank-statements", BankStatementViewSet)
 r.register("attachments", AttachmentViewSet, basename="attachment")
 r.register("eta-documents", EtaDocumentViewSet)
+r.register("eta-settings-change-requests", EtaSettingsChangeRequestViewSet)
 r.register("landed-costs", LandedCostViewSet)
 r.register("work-centers", WorkCenterViewSet)
 r.register("work-center-calendar-exceptions", WorkCenterCalendarExceptionViewSet)

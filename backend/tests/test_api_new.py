@@ -46,10 +46,39 @@ def test_close_checklist_rejects_malformed_period_instead_of_500(eg):
 
 def test_eta_secret_never_returned(eg):
     cl = client(eg, eg.cfo)
+    # Item #3 (FC review, Section 17 item 5): EtaSettingsView.patch() now only accepts the
+    # rotatable secret fields (client_secret/signer_token) -- any non-secret field must go through
+    # /api/eta-settings-change-requests/ instead. A mixed payload is rejected wholesale.
     r = cl.patch("/api/eta-settings/", {"client_secret": "TOPSECRET", "taxpayer_activity_code": "4620"}, format="json")
-    assert r.status_code == 200 and "TOPSECRET" not in r.content.decode() and r.data["has_secret"]
-    r = cl.patch("/api/eta-settings/", {"environment": "prod", "signer_mode": "unsigned_preprod"}, format="json")
     assert r.status_code == 400
+    r = cl.patch("/api/eta-settings/", {"client_secret": "TOPSECRET"}, format="json")
+    assert r.status_code == 200 and "TOPSECRET" not in r.content.decode() and r.data["has_secret"]
+
+
+def test_eta_settings_change_request_flow_via_api(eg):
+    acc = client(eg, eg.accountant)
+    cfo = client(eg, eg.cfo)
+    r = acc.post("/api/eta-settings-change-requests/", {"payload": {"taxpayer_activity_code": "4620"}},
+                format="json")
+    assert r.status_code == 403, r.content[:300]  # einvoice.settings.manage is Controller+, not Accountant
+
+    controller = client(eg, make_user(eg.c, "eg_controller", "Financial Controller"))
+    r = controller.post("/api/eta-settings-change-requests/", {"payload": {"taxpayer_activity_code": "4620"}},
+                        format="json")
+    assert r.status_code == 201, r.content[:300]
+    req_id = r.data["id"]
+    assert r.data["state"] == "to_approve"
+
+    # Only a CFO (Level 5) decision via the generic approvals endpoint moves this to "approved".
+    from apps.approvals.models import ApprovalRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="eta_settings_change").pk
+    r = cfo.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 200, r.content[:300]
+
+    r = cfo.post(f"/api/eta-settings-change-requests/{req_id}/apply/")
+    assert r.status_code == 200, r.content[:300]
+    r = cfo.get("/api/eta-settings/")
+    assert r.data["taxpayer_activity_code"] == "4620"
 
 
 def test_clerk_cannot_run_depreciation_or_revaluation(eg):
@@ -119,3 +148,43 @@ def test_elimination_ledger_company_excluded_from_superuser_switcher(eg):
     assert r.status_code == 200
     codes = {row["code"] for row in r.data["companies"]}
     assert "nile" in codes and "elim" not in codes
+
+
+def test_audit_log_permission_moved_from_controller_to_cfo(eg):
+    # Item #3 (FC review, Section 17 item 5): audit.log.view moved off Level 4 (Financial
+    # Controller) to Level 5 (CFO) and the independent Auditor role -- a Controller who can also
+    # read the audit trail could cover their own tracks on the very actions the trail is meant to
+    # catch (chart of accounts, taxes, period close, ETA settings, disposals...).
+    controller = make_user(eg.c, "eg_ctrl", "Financial Controller")
+    auditor = make_user(eg.c, "eg_aud2", "Auditor (read-only)")
+    assert client(eg, controller).get("/api/audit-log/").status_code == 403
+    assert client(eg, eg.cfo).get("/api/audit-log/").status_code == 200
+    assert client(eg, auditor).get("/api/audit-log/").status_code == 200
+
+
+def test_tax_rate_change_request_flow_via_api(eg):
+    cl = client(eg, eg.cfo)
+    tax = eg.T["VAT14-S"]
+    # Direct PATCH of an existing tax's rate is blocked -- must go through the change-request flow.
+    r = cl.patch(f"/api/taxes/{tax.pk}/", {"rate": "15"}, format="json")
+    assert r.status_code == 400, r.content[:300]
+
+    controller = client(eg, make_user(eg.c, "eg_ctrl2", "Financial Controller"))
+    r = controller.post("/api/tax-rate-change-requests/",
+                        {"tax": tax.pk, "proposed_rate": "15", "reason": "annual review"}, format="json")
+    assert r.status_code == 201, r.content[:300]
+    req_id = r.data["id"]
+    assert r.data["state"] == "to_approve" and r.data["current_rate"] == "14.0000"
+
+    tax.refresh_from_db()
+    assert tax.rate == 14  # untouched until applied
+
+    from apps.approvals.models import ApprovalRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="tax_rate_change").pk
+    r = cl.post(f"/api/approval-requests/{approval_id}/approve/")  # cfo
+    assert r.status_code == 200, r.content[:300]
+
+    r = cl.post(f"/api/tax-rate-change-requests/{req_id}/apply/")
+    assert r.status_code == 200, r.content[:300]
+    tax.refresh_from_db()
+    assert tax.rate == 15

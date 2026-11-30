@@ -18,12 +18,19 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from apps.approvals.models import DocumentType
+from apps.approvals.services import ensure_approved
 from apps.core import audit
 from apps.core.exceptions import BusinessError
 from apps.core.models import ExchangeRate
 from apps.core.money import ZERO, D, round_to
 
-from .models import EtaDocState, EtaDocument, EtaReceivedDocument, EtaSettings
+from .models import ETA_SECRET_FIELDS, EtaDocState, EtaDocument, EtaReceivedDocument, EtaSettings, EtaSettingsChangeRequest
+
+# Every EtaSettings field a change request is allowed to touch -- everything except id/company
+# (not real fields on the request) and the secret fields (never gated, see ETA_SECRET_FIELDS).
+_ETA_SETTINGS_FIELD_NAMES = {f.name for f in EtaSettings._meta.get_fields()
+                            if f.name not in ("id", "company") and not f.is_relation} - ETA_SECRET_FIELDS
 
 log = logging.getLogger("erp.eta")
 _token_cache = {}
@@ -485,3 +492,66 @@ def overdue_documents(company):
     return EtaDocument.objects.filter(company=company, state__in=[EtaDocState.PENDING, EtaDocState.FAILED,
                                                                   EtaDocState.REJECTED, EtaDocState.INVALID],
                                       created_at__lt=limit)
+
+
+def _validate_eta_settings_merge(current, payload):
+    """Re-implements the cross-field checks from EtaSettingsSerializer.validate() (apps/einvoice/api.py)
+    against the *merged* view of `current` EtaSettings values and a proposed `payload` -- duplicated
+    here (not imported) because api.py does `from . import services`, so services.py cannot import
+    from api.py without a circular import. Keep these two checks in sync by hand if either changes.
+    Run at both request-time and apply-time, since other settings may change between the two."""
+    env = payload.get("environment", current.environment)
+    mode = payload.get("signer_mode", current.signer_mode)
+    if env == "prod" and mode == "unsigned_preprod":
+        raise BusinessError("Production requires a signing agent (USB token).", "unsigned_in_prod")
+    url = payload.get("signer_url", current.signer_url)
+    if url and not url.startswith("https://") and not url.startswith("http://127.0.0.1") \
+            and not url.startswith("http://localhost"):
+        raise BusinessError("signer_url must use HTTPS (or a local agent on localhost).", "insecure_signer_url")
+
+
+@transaction.atomic
+def request_eta_settings_change(company, user, payload, reason=""):
+    """Open a maker-checker request to change EtaSettings' non-secret fields (item #3, FC review
+    Section 17 item 5). client_secret/signer_token are never gated here -- see ETA_SECRET_FIELDS;
+    they stay directly PATCH-able via EtaSettingsView.patch(). Never writes to EtaSettings directly
+    -- see apply_eta_settings_change() for the only path that does, and only once approved."""
+    if not payload:
+        raise BusinessError("No settings were changed.", "empty_payload")
+    bad_keys = set(payload) & ETA_SECRET_FIELDS
+    if bad_keys:
+        raise BusinessError(f"{', '.join(sorted(bad_keys))} cannot go through a settings change "
+                             f"request -- update it directly.", "secret_field_in_payload")
+    unknown = set(payload) - _ETA_SETTINGS_FIELD_NAMES
+    if unknown:
+        raise BusinessError(f"Unknown EtaSettings field(s): {', '.join(sorted(unknown))}.", "unknown_field")
+    st, _ = EtaSettings.objects.get_or_create(company=company)
+    _validate_eta_settings_merge(st, payload)
+    previous = {k: getattr(st, k) for k in payload}
+    req = EtaSettingsChangeRequest.objects.create(
+        company=company, payload=payload, previous=previous, reason=reason, created_by=user)
+    # Same "always route through approved" fallback as request_bank_change()/request_tax_rate_change():
+    # the seeded ApprovalRule has min_amount=0 (unconditional), but if a company somehow has no
+    # matching rule yet, ensure_approved() returns True without touching req.state -- still mark it
+    # "approved" so apply_eta_settings_change() isn't skipped.
+    if ensure_approved(company, DocumentType.ETA_SETTINGS_CHANGE, req, 0, user):
+        req.state = "approved"
+        req.save(update_fields=["state"])
+    return req
+
+
+@transaction.atomic
+def apply_eta_settings_change(req, user):
+    """Copy the proposed payload onto the real EtaSettings row -- the only place that ever writes
+    to these fields for an existing company (besides the secret fields, which bypass this gate)."""
+    if req.state != "approved":
+        raise BusinessError("This settings change must be approved before it can be applied.", "not_approved")
+    st, _ = EtaSettings.objects.get_or_create(company=req.company)
+    _validate_eta_settings_merge(st, req.payload)  # re-check: other settings may have changed since request time
+    for field, value in req.payload.items():
+        setattr(st, field, value)
+    st.save(update_fields=list(req.payload.keys()))
+    req.state = "done"
+    req.save(update_fields=["state"])
+    audit.record("apply_eta_settings_change", st, {"request": req.pk, "fields": sorted(req.payload)})
+    return st

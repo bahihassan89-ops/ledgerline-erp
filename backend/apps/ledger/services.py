@@ -13,13 +13,15 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from apps.approvals.models import DocumentType
+from apps.approvals.services import ensure_approved
 from apps.core import audit
 from apps.core.exceptions import BusinessError
 from apps.core.models import Branch, ExchangeRate, Sequence
 from apps.core.money import ZERO, D, round_to
 
 from .models import (PL_CLASSES, Account, AccountingSettings, EntryState, FiscalPeriod, FiscalYear, Journal,
-                     JournalEntry, JournalLine, PeriodState)
+                     JournalEntry, JournalLine, PeriodState, Tax, TaxRateChangeRequest)
 
 # Tax control accounts (output/input VAT, WHT payable/receivable): per the FC review, these must only
 # be posted by tax codes (sub-ledger invoices/bills -- always allow_control=True already) or by a
@@ -424,3 +426,42 @@ def close_fiscal_year(fy, user) -> JournalEntry | None:
     fy.save(update_fields=["closed", "closing_entry", "updated_at"])
     audit.record("close_year", fy, {"net_result": str(-net), "entry": entry.number if entry else None})
     return entry
+
+
+@transaction.atomic
+def request_tax_rate_change(tax, user, *, proposed_rate, reason=""):
+    """Open a maker-checker request to change `tax`'s rate (item #3, FC review Section 17). Never
+    writes to Tax.rate directly -- see apply_tax_rate_change() for the only path that does, and
+    only once this request has been approved (CFO level, per the seeded ApprovalRule)."""
+    proposed_rate = D(proposed_rate)
+    if not (0 <= proposed_rate <= 100):
+        raise BusinessError("Rate must be between 0 and 100.", "invalid_rate")
+    if proposed_rate == tax.rate:
+        raise BusinessError("The proposed rate is the same as the current rate.", "no_change")
+    req = TaxRateChangeRequest.objects.create(
+        company=tax.company, tax=tax, current_rate=tax.rate, proposed_rate=proposed_rate, reason=reason,
+        created_by=user)
+    # Same "always route through approved" fallback as request_bank_change(): the seeded
+    # ApprovalRule has min_amount=0 (unconditional), but if a company somehow has no matching rule
+    # yet, ensure_approved() returns True without touching req.state -- still mark it "approved" so
+    # apply_tax_rate_change() isn't skipped.
+    if ensure_approved(tax.company, DocumentType.TAX_RATE_CHANGE, req, 0, user):
+        req.state = "approved"
+        req.save(update_fields=["state"])
+    return req
+
+
+@transaction.atomic
+def apply_tax_rate_change(req, user):
+    """Copy the proposed rate onto the real Tax row -- the only place that ever writes to
+    Tax.rate for an existing code."""
+    if req.state != "approved":
+        raise BusinessError("This rate change must be approved before it can be applied.", "not_approved")
+    tax = req.tax
+    tax.rate = req.proposed_rate
+    tax.save(update_fields=["rate"])
+    req.state = "done"
+    req.save(update_fields=["state"])
+    audit.record("apply_tax_rate_change", tax, {"request": req.pk, "old_rate": str(req.current_rate),
+                                                "new_rate": str(req.proposed_rate)})
+    return tax

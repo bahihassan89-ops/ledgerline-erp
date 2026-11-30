@@ -3,11 +3,12 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.api import CompanyReadOnlyViewSet
+from apps.core.api import CompanyReadOnlyViewSet, CompanyViewSet
+from apps.core.serializers_base import CompanyScopedSerializer
 from apps.iam.access import ErpPermission, resolve_company
 
 from . import services
-from .models import EtaDocument, EtaReceivedDocument, EtaSettings
+from .models import ETA_SECRET_FIELDS, EtaDocument, EtaReceivedDocument, EtaSettings, EtaSettingsChangeRequest
 
 
 class EtaSettingsSerializer(serializers.ModelSerializer):
@@ -46,11 +47,64 @@ class EtaSettingsView(APIView):
         return Response(EtaSettingsSerializer(st).data)
 
     def patch(self, request):
+        """Item #3 (FC review, Section 17 item 5): only the rotatable secret fields may still be
+        PATCHed directly here -- every other EtaSettings field now requires a CFO-approved change
+        request via EtaSettingsChangeRequestViewSet (services.request_eta_settings_change)."""
         st, _ = EtaSettings.objects.get_or_create(company=resolve_company(request))
+        unknown = set(request.data) - ETA_SECRET_FIELDS
+        if unknown:
+            raise serializers.ValidationError(
+                {"detail": f"{', '.join(sorted(unknown))} can no longer be changed directly -- submit a "
+                           f"request via /api/eta-settings-change-requests/ instead (requires CFO approval). "
+                           f"Only {', '.join(sorted(ETA_SECRET_FIELDS))} may be PATCHed here."})
         s = EtaSettingsSerializer(st, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
         s.save()
         return Response(s.data)
+
+
+class EtaSettingsChangeRequestSerializer(CompanyScopedSerializer):
+    """Read/write for the ETA-settings maker-checker workflow (item #3). Creation goes through
+    request_eta_settings_change() (see EtaSettingsChangeRequestViewSet.create), not a bare .save(),
+    so `previous` is always snapshotted correctly and ensure_approved() always runs."""
+    class Meta:
+        model = EtaSettingsChangeRequest
+        fields = ["id", "payload", "previous", "reason", "state", "created_at", "created_by"]
+        read_only_fields = ["id", "previous", "state", "created_at", "created_by"]
+
+    def validate_payload(self, value):
+        if not value:
+            raise serializers.ValidationError("No settings were changed.")
+        bad = set(value) & ETA_SECRET_FIELDS
+        if bad:
+            raise serializers.ValidationError(
+                f"{', '.join(sorted(bad))} cannot go through a settings change request -- update it directly.")
+        return value
+
+
+class EtaSettingsChangeRequestViewSet(CompanyViewSet):
+    """Maker-checker workflow for EtaSettings' non-secret fields (item #3). Creating a request here
+    never touches EtaSettings -- it only takes effect once `decide` (the generic apps.approvals
+    endpoint) approves it AND `apply` below has run. See apps.einvoice.services for the rationale."""
+    queryset = EtaSettingsChangeRequest.objects.all()
+    serializer_class = EtaSettingsChangeRequestSerializer
+    http_method_names = ["get", "post", "head", "options"]
+    perms = {"list": "einvoice.settings.manage", "retrieve": "einvoice.settings.manage",
+             "create": "einvoice.settings.manage", "apply": "einvoice.settings.manage"}
+    filterset_fields = ["state"]
+
+    def create(self, request, *args, **kwargs):
+        s = self.get_serializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        v = s.validated_data
+        req = services.request_eta_settings_change(
+            self.company, request.user, v["payload"], reason=v.get("reason", ""))
+        return Response(self.get_serializer(req).data, status=201)
+
+    @action(detail=True, methods=["post"])
+    def apply(self, request, pk=None):
+        services.apply_eta_settings_change(self.get_object(), request.user)
+        return Response(self.get_serializer(self.get_object()).data)
 
 
 class EtaDocumentSerializer(serializers.ModelSerializer):

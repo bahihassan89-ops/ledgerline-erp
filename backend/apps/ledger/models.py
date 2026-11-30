@@ -277,6 +277,28 @@ class Tax(CompanyScoped):
         return f"{self.code} ({self.rate}%)"
 
 
+@audited
+class TaxRateChangeRequest(CompanyScoped):
+    """The maker-checker 'document' the generic approval engine (apps.approvals) acts on for a
+    proposed change to a Tax code's rate. Per FC's review (Section 17, item 5): Level 4
+    (Financial Controller) still owns tax codes day-to-day (ledger.tax.manage), but an actual
+    *rate* change on an existing code now requires a separate, CFO-level (Level 5) approval --
+    creating a brand-new Tax code is unaffected. See apps.ledger.services.request_tax_rate_change
+    / apply_tax_rate_change, and TaxSerializer.validate() which blocks a direct 'rate' edit on an
+    existing instance."""
+    tax = models.ForeignKey(Tax, on_delete=models.PROTECT, related_name="rate_change_requests")
+    current_rate = models.DecimalField(max_digits=7, decimal_places=4)
+    proposed_rate = models.DecimalField(max_digits=7, decimal_places=4)
+    reason = models.TextField(blank=True)
+    state = models.CharField(max_length=10, default="draft")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Rate change for {self.tax.code}: {self.current_rate}% -> {self.proposed_rate}%"
+
+
 class AccountingSettings(models.Model):
     """Default accounts the sub-ledgers post to."""
     company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name="accounting")

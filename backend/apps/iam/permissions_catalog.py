@@ -95,7 +95,12 @@ CATALOG = {
     "approvals.rule.manage": "Configure approval rules",
 }
 
-VIEW_ALL = [c for c in CATALOG if c.endswith(".view")] + ["ledger.report.view", "inventory.valuation.view"]
+# audit.log.view is deliberately excluded from this auto-generated "every *.view code" bundle --
+# despite the name matching the ".view" suffix pattern, it is a sensitive, independently-gated
+# permission (see item #3 below) that must only reach the roles that explicitly list it (CFO,
+# Auditor, System Administrator), never anything that inherits VIEW_ALL (Clerk..Controller).
+VIEW_ALL = [c for c in CATALOG if c.endswith(".view") and c != "audit.log.view"] + \
+    ["ledger.report.view", "inventory.valuation.view"]
 
 CLERK = VIEW_ALL + [
     "ledger.entry.create", "billing.invoice.create", "billing.bill.create", "billing.payment.create",
@@ -114,19 +119,27 @@ SENIOR = ACCOUNTANT + [
     "manufacturing.bom.manage", "einvoice.document.cancel",
 ]
 CONTROLLER = SENIOR + [
-    "ledger.account.manage", "ledger.journal.manage", "ledger.tax.manage", "ledger.period.manage",
+    "ledger.account.manage", "ledger.journal.manage", "ledger.period.manage",
     "ledger.period.close", "ledger.period.post_closed", "partners.credit_limit.manage",
     "partners.bank_change.verify",
-    "core.currency.manage", "approvals.rule.manage", "audit.log.view", "assets.depreciation.run",
+    "core.currency.manage", "approvals.rule.manage", "assets.depreciation.run",
     "assets.asset.dispose", "ledger.revaluation.run", "ledger.import.run", "planning.budget.manage",
-    "einvoice.settings.manage",
+    # ledger.tax.manage and einvoice.settings.manage are still held here (Controller remains the
+    # day-to-day owner of tax codes / ETA config), but a *rate*/setting *change* additionally goes
+    # through maker-checker (see apps.ledger.services.request_tax_rate_change and
+    # apps.einvoice.services.request_eta_settings_change) requiring CFO approval -- see item #3.
+    "ledger.tax.manage", "einvoice.settings.manage",
     # The Controller/CFO is typically the person who actually set up the company (see
     # apps.core.services._grant_submitter_membership) -- they need to be able to hire/assign roles
     # and stand up department teams themselves, not just the System Administrator. Narrower than
     # core.company.manage (CFO-only) since it doesn't touch company settings, just people/roles/teams.
     "iam.user.manage", "iam.role.manage", "iam.team.manage",
 ]
-CFO = CONTROLLER + ["ledger.period.lock", "ledger.year.close", "core.company.manage"]
+# audit.log.view deliberately NOT included in CONTROLLER (Level 4): per FC's review (Section 17,
+# item 5), Level 4 concentrated too much (chart of accounts, taxes, closing, posting into closed
+# periods, ETA settings, AND the audit log). Audit-log read access moves to Level 5 (CFO, below)
+# and to the independent Auditor/Admin roles, which already carry it.
+CFO = CONTROLLER + ["ledger.period.lock", "ledger.year.close", "core.company.manage", "audit.log.view"]
 AUDITOR = VIEW_ALL + ["audit.log.view"]
 ADMIN = ["iam.user.view", "iam.user.manage", "iam.role.manage", "iam.team.manage", "core.company.view",
          "audit.log.view", "integrations.apikey.manage", "integrations.webhook.manage"]

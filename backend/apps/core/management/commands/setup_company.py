@@ -231,6 +231,13 @@ def setup(company, vat, year, egypt=None):
         # risk, so unlike the other rules above this one always matches (min_amount=0 regardless of
         # currency/k) -- see apps.partners.services.request_bank_change.
         ("Vendor/customer bank-detail change → Controller", "partner_bank_change", 0, [4]),
+        # Item #3 (FC review, Section 17 item 5): tax-rate and ETA-settings changes are
+        # compliance-sensitive, not size-of-transaction risks, so like bank-detail changes these
+        # always match (min_amount=0) -- but they require CFO (level 5), not Controller, approval.
+        # Controller (Level 4) still owns day-to-day ETA/tax administration (einvoice.settings.manage,
+        # ledger.tax.manage) -- only *changing* these specific settings is gated here.
+        ("Tax rate change → CFO", "tax_rate_change", 0, [5]),
+        ("ETA settings change → CFO", "eta_settings_change", 0, [5]),
     ]:
         ApprovalRule.objects.create(company=company, name=name, document_type=dtype, min_amount=amount * k,
                                     approver_levels=levels)

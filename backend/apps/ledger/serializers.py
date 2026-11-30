@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.core.serializers_base import CompanyScopedSerializer
 
 from .models import (Account, AccountingSettings, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine,
-                     Tax)
+                     Tax, TaxRateChangeRequest)
 
 
 class AccountSerializer(CompanyScopedSerializer):
@@ -84,7 +84,33 @@ class TaxSerializer(CompanyScopedSerializer):
         rate = attrs.get("rate")
         if rate is not None and not (0 <= rate <= 100):
             raise serializers.ValidationError({"rate": "Rate must be between 0 and 100."})
+        # Item #3 (FC review, Section 17): a *rate* change on an existing tax code must go through
+        # maker-checker (see TaxRateChangeRequest / request_tax_rate_change), never a direct PATCH --
+        # even for a user who otherwise holds ledger.tax.manage. Creating a brand-new Tax (no
+        # self.instance yet) is unaffected.
+        if self.instance is not None and rate is not None and rate != self.instance.rate:
+            raise serializers.ValidationError(
+                {"rate": "A tax rate cannot be changed directly. Submit a rate-change request via "
+                         "/api/tax-rate-change-requests/ instead -- it requires CFO approval."})
         return attrs
+
+
+class TaxRateChangeRequestSerializer(CompanyScopedSerializer):
+    """Read/write for the tax-rate maker-checker workflow (item #3). Creation goes through
+    request_tax_rate_change() (see TaxRateChangeRequestViewSet.create), not a bare .save(), so
+    current_rate is always snapshotted correctly and ensure_approved() always runs."""
+    tax_code = serializers.CharField(source="tax.code", read_only=True)
+
+    class Meta:
+        model = TaxRateChangeRequest
+        fields = ["id", "tax", "tax_code", "current_rate", "proposed_rate", "reason", "state", "created_at",
+                  "created_by"]
+        read_only_fields = ["id", "current_rate", "state", "created_at", "created_by"]
+
+    def validate_proposed_rate(self, value):
+        if not (0 <= value <= 100):
+            raise serializers.ValidationError("Rate must be between 0 and 100.")
+        return value
 
 
 class AccountingSettingsSerializer(CompanyScopedSerializer):

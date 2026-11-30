@@ -17,6 +17,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.iam.access import ErpPermission, GlobalPermission, resolve_company
+from apps.iam.models import Role, User
+from apps.iam.serializers import RoleSerializer, UserSerializer
 
 from . import services
 from .api import CompanyReadOnlyViewSet, CompanyViewSet
@@ -124,7 +126,8 @@ class CompanyProvisioningViewSet(viewsets.ModelViewSet):
     global_perms = {"list": "company.create", "retrieve": "company.create", "create": "company.create",
                     "update": "company.create", "partial_update": "company.create",
                     "module_registry": "company.create",
-                    "modules": "company.module.manage", "submit": "company.submit"}
+                    "modules": "company.module.manage", "submit": "company.submit",
+                    "employees": "membership.grant_any_company", "roles": "membership.grant_any_company"}
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
@@ -157,6 +160,38 @@ class CompanyProvisioningViewSet(viewsets.ModelViewSet):
     def submit(self, request, pk=None):
         company = services.submit_company(self.get_object(), request.user)
         return Response(self.get_serializer(company).data)
+
+    @action(detail=True, methods=["get", "post"])
+    def employees(self, request, pk=None):
+        """Staff the company with its initial team while it's still a draft/pending-approval --
+        setup() already created the default roles (with sensible approval_limit values) the
+        moment the draft was created, so this just creates Users and assigns them to those
+        existing roles. Memberships created here are inert until the company is activated
+        (resolve_company() requires Company.active=True), so there's no access-control risk in
+        staffing ahead of approval. Gated by the same global permission (membership.grant_any_company)
+        that already lets a Central Controller/Accounting Manager staff any company's team."""
+        company = self.get_object()
+        if request.method == "POST":
+            s = UserSerializer(data=request.data, context={"request": request, "company": company})
+            s.is_valid(raise_exception=True)
+            s.save()
+        users = User.objects.filter(memberships__company=company).distinct().order_by("username")
+        return Response(UserSerializer(users, many=True, context={"request": request, "company": company}).data)
+
+    @action(detail=True, methods=["get", "post"])
+    def roles(self, request, pk=None):
+        """List the company's roles (created by setup() with default approval_limit values) and,
+        optionally, adjust one role's approval_limit before the company goes live -- e.g. raising
+        the Financial Controller's limit for a company with larger typical transaction sizes."""
+        company = self.get_object()
+        if request.method == "POST":
+            role = Role.objects.filter(company=company, pk=request.data.get("role_id")).first()
+            if not role:
+                raise BusinessError("Unknown role for this company.", "unknown_role")
+            limit = request.data.get("approval_limit")
+            role.approval_limit = None if limit in (None, "") else limit
+            role.save(update_fields=["approval_limit"])
+        return Response(RoleSerializer(Role.objects.filter(company=company).order_by("level"), many=True).data)
 
 
 class CompanyApprovalViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):

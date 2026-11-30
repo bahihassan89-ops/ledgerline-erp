@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.db import models
 
 from apps.core.crypto import EncryptedTextField
+from apps.core.models import CompanyScoped
 from apps.core.signals import audited
 
 HOSTS = {
@@ -90,6 +91,32 @@ class EtaSettings(models.Model):
 
     def hosts(self):
         return HOSTS[self.environment]
+
+
+# Fields deliberately excluded from the maker-checker gate below -- client_secret/signer_token are
+# rotatable credentials, not compliance "settings"; they stay directly PATCH-able via
+# EtaSettingsView.patch() (apps.einvoice.api), the same path used before item #3.
+ETA_SECRET_FIELDS = {"client_secret", "signer_token"}
+
+
+@audited
+class EtaSettingsChangeRequest(CompanyScoped):
+    """The maker-checker 'document' the generic approval engine (apps.approvals) acts on for a
+    proposed change to EtaSettings' non-secret fields (environment, signer_mode, thresholds,
+    branch address, auto_submit, ...). Per FC's review (Section 17, item 5): Level 4 (Financial
+    Controller) still owns the ETA connection day-to-day (einvoice.settings.manage), but changing
+    these compliance-sensitive settings now requires a separate, CFO-level (Level 5) approval.
+    client_secret/signer_token are NOT gated here -- see ETA_SECRET_FIELDS above."""
+    payload = models.JSONField(default=dict, help_text="Proposed {field: new_value} for non-secret EtaSettings fields")
+    previous = models.JSONField(default=dict, help_text="Snapshot of the prior values for the same keys")
+    reason = models.TextField(blank=True)
+    state = models.CharField(max_length=10, default="draft")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"ETA settings change for {self.company_id}: {sorted(self.payload)}"
 
 
 class EtaDocState(models.TextChoices):

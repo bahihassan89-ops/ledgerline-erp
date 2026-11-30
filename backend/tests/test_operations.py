@@ -8,9 +8,13 @@ from apps.billing import services as billing
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.core.exceptions import BusinessError
 from apps.core.models import ExchangeRate
+from apps.einvoice import services as einvoice
+from apps.einvoice.models import EtaSettings, EtaSettingsChangeRequest
 from apps.inventory import services as stock
 from apps.inventory.models import MoveType
 from apps.ledger import reports
+from apps.ledger import services as ledger
+from apps.ledger.models import TaxRateChangeRequest
 from apps.partners import services as partners
 from apps.partners.models import PartnerBankChangeRequest
 from apps.purchasing import services as purchasing
@@ -672,3 +676,83 @@ def test_bank_change_via_generic_approvals_decide(env):
     partners.verify_bank_change(req, env.cfo, "+20 100 000 0000")  # cfo also holds the verify permission
     partner = partners.apply_bank_change(req, env.cfo)
     assert partner.iban == "EG0000011111111111111111111"
+
+
+# Item #3 (FC review, Section 17 item 5): tax-rate changes now require CFO-level maker-checker,
+# the same pattern as the vendor/customer bank-detail change above -- the Controller (accountant's
+# approver in the bank-change flow) is deliberately NOT enough here; only a Level-5 CFO may decide.
+def test_tax_rate_change_requires_cfo_approval(env):
+    req = ledger.request_tax_rate_change(env.vat_s, env.controller, proposed_rate="16", reason="rate update")
+    assert req.state == "to_approve"
+    # The real Tax row must be untouched until apply_tax_rate_change() runs.
+    env.vat_s.refresh_from_db()
+    assert env.vat_s.rate == D(15)
+
+    with pytest.raises(BusinessError, match="approved"):
+        ledger.apply_tax_rate_change(req, env.cfo)  # not approved yet
+
+    approval_req = ApprovalRequest.objects.get(document_id=req.pk, document_type="tax_rate_change")
+    with pytest.raises(BusinessError, match="Segregation"):
+        approvals.decide(approval_req, env.controller, True)  # controller requested it
+    # A Controller (Level 4) cannot approve this -- only the seeded Level-5 rule holder (CFO) can.
+    with pytest.raises(BusinessError):
+        approvals.decide(approval_req, env.senior, True)
+    approvals.decide(approval_req, env.cfo, True)
+    req.refresh_from_db()
+    assert req.state == "approved"
+
+    tax = ledger.apply_tax_rate_change(req, env.cfo)
+    assert tax.rate == D(16)
+    req.refresh_from_db()
+    assert req.state == "done"
+
+
+def test_tax_rate_change_direct_patch_is_blocked(env):
+    # TaxSerializer.validate() (item #3) refuses a direct rate change on an existing Tax -- see
+    # apps.ledger.serializers.TaxSerializer. Covered at the serializer/API layer in test_api_new.py;
+    # this just documents the service-layer guard that backs it: no code path other than
+    # apply_tax_rate_change() may ever write Tax.rate for an existing row.
+    with pytest.raises(BusinessError, match="same as the current rate"):
+        ledger.request_tax_rate_change(env.vat_s, env.controller, proposed_rate=env.vat_s.rate)
+    with pytest.raises(BusinessError, match="between 0 and 100"):
+        ledger.request_tax_rate_change(env.vat_s, env.controller, proposed_rate="150")
+
+
+def test_eta_settings_change_requires_cfo_approval(env):
+    EtaSettings.objects.create(company=env.c, enabled=False, environment="preprod", client_id="cid",
+                               client_secret="secret", signer_mode="unsigned_preprod")
+    req = einvoice.request_eta_settings_change(
+        env.c, env.controller, {"taxpayer_activity_code": "4620", "auto_submit": True}, reason="go-live setup")
+    assert req.state == "to_approve"
+    st = EtaSettings.objects.get(company=env.c)
+    assert st.taxpayer_activity_code == "" and st.auto_submit is False  # untouched until applied
+
+    with pytest.raises(BusinessError, match="approved"):
+        einvoice.apply_eta_settings_change(req, env.cfo)  # not approved yet
+
+    approval_req = ApprovalRequest.objects.get(document_id=req.pk, document_type="eta_settings_change")
+    with pytest.raises(BusinessError, match="Segregation"):
+        approvals.decide(approval_req, env.controller, True)  # controller requested it
+    approvals.decide(approval_req, env.cfo, True)
+    req.refresh_from_db()
+    assert req.state == "approved"
+
+    st = einvoice.apply_eta_settings_change(req, env.cfo)
+    assert st.taxpayer_activity_code == "4620" and st.auto_submit is True
+    req.refresh_from_db()
+    assert req.state == "done"
+
+
+def test_eta_settings_change_rejects_secret_fields_and_unsigned_prod(env):
+    EtaSettings.objects.create(company=env.c, enabled=False, environment="preprod",
+                               signer_mode="unsigned_preprod")
+    with pytest.raises(BusinessError, match="cannot go through a settings change request"):
+        einvoice.request_eta_settings_change(env.c, env.controller, {"client_secret": "NEW"})
+    with pytest.raises(BusinessError, match="Unknown EtaSettings field"):
+        einvoice.request_eta_settings_change(env.c, env.controller, {"not_a_real_field": "x"})
+    with pytest.raises(BusinessError, match="signing agent"):
+        einvoice.request_eta_settings_change(env.c, env.controller, {"environment": "prod"})
+    with pytest.raises(BusinessError, match="No settings were changed"):
+        einvoice.request_eta_settings_change(env.c, env.controller, {})
+    # Clean up the change request rows this test may have left in a non-"done" state.
+    EtaSettingsChangeRequest.objects.filter(company=env.c).delete()

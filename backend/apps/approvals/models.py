@@ -19,6 +19,8 @@ class DocumentType(models.TextChoices):
     JOURNAL_ENTRY = "journal_entry", "Manual journal entry"
     INVENTORY_COUNT = "inventory_count", "Inventory count adjustment"
     PARTNER_BANK_CHANGE = "partner_bank_change", "Vendor/customer bank-detail change"
+    TAX_RATE_CHANGE = "tax_rate_change", "Tax rate change"
+    ETA_SETTINGS_CHANGE = "eta_settings_change", "ETA settings change"
 
 
 @audited
