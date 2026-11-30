@@ -50,9 +50,57 @@ Then, in the application:
 * **Settings → Company:** tax registration number, tax office, address.
 * **E-Invoicing → Connection settings:** ETA credentials (start in pre-production).
 * **Imports & Go-Live:** opening trial balance, open customer/vendor invoices, opening stock.
-  Follow the handbook's go-live section (`ACCOUNTING_DESIGN.md` §20).
+  Follow the handbook's go-live section (`ACCOUNTING_DESIGN.md` §20), then run a parallel
+  period before relying on this system alone — see §3 below.
 
-## 3. Backups
+## 3. Recommended go-live cutover: run the old and new systems in parallel first
+
+**Do not decommission the old system (spreadsheets, previous software) on the go-live date.**
+Migrating opening balances, aging and stock valuation (`ACCOUNTING_DESIGN.md` §20) is exactly the
+kind of work that produces a *small, wrong number that looks right* — an aging bucket one period
+off, a stock valuation using the wrong cost layer, a WHT code mismapped. The checks in §20 step 6
+catch the obvious misses, but they're run once, on day one, under go-live time pressure, by someone
+who doesn't yet know this system's quirks. A parallel run gives a second, calmer pass at the same
+numbers, with a working fallback (the old system) still available if something is actually wrong.
+
+**How it works:**
+
+1. **Pick a parallel-run window of at least one full month-end close.** If a quarter-end (Form 41)
+   or a VAT filing falls inside a sensible window, stretch the window to cover it too — those are
+   exactly the processes you most want validated before trusting this system alone, not held back
+   for a second cycle. Multi-branch or multi-company groups should lean toward the longer end.
+2. **Keep entering real transactions in the old system as before.** In parallel (same day or same
+   week, not batched at the end), enter the same transactions into Ledgerline. This is double
+   data-entry work — budget for it explicitly (extra hours for the accountant doing it, or a
+   short-term temp) rather than letting it quietly slip and becoming the first corner cut.
+3. **During the window, treat Ledgerline as not-yet-authoritative.** Specifically: keep ETA
+   e-invoicing in **pre-production** (`ERP_ETA_ENV` / E-Invoicing → Connection settings) so nothing
+   irreversible goes to the tax authority from data that is still being validated; keep using the
+   old system's numbers for anything a bank, auditor or the tax authority will act on.
+4. **At the end of each period in the window, reconcile the two systems** on: trial balance,
+   AR/AP aging, VAT return figures, bank reconciliation, and stock valuation (the same list as
+   `ACCOUNTING_DESIGN.md` §20 step 6, now checked against a live period instead of just the opening
+   balances). Log every discrepancy found and its root cause — a clean list here is the evidence
+   that the migration actually worked, not just that nobody looked.
+5. **Exit criteria — all of these before switching off the old system:**
+   - At least one full period closed in Ledgerline with the §20 step 6 checks passing and the
+     Close Checklist showing no open exceptions for that period.
+   - ETA e-invoicing has been submitting successfully in **production** (not pre-production) for
+     that period.
+   - Bank reconciliation for that period is fully matched.
+   - No one has had to fall back to the old system to answer an operational question during the
+     window (if they did, find out why before extending trust further).
+6. **If the exit criteria aren't met when the window ends, extend the parallel run** — don't
+   decommission the old system on schedule just because the calendar says so. If business pressure
+   genuinely requires cutting over anyway, that is a CFO/Controller decision: record it explicitly
+   (what's still open, what the residual risk is, who accepted it) rather than letting the old
+   system quietly stop being updated with no one having actually signed off on that.
+7. **Once the exit criteria are met**, switch ETA fully to production if not already, stop dual
+   entry, and archive the old system **read-only** for the remainder of the 5-year retention period
+   (§1's data-protection note and `ACCOUNTING_DESIGN.md` §20/§21 apply to the archive too — don't
+   delete it just because it's no longer being written to).
+
+## 4. Backups
 
 **Automatic:** every 24 hours the `backup` service writes an encrypted copy of the database and of
 all attachments to the `backups/` folder (AES-256, passphrase from `.env`). It keeps the last 14
@@ -77,7 +125,7 @@ Pick one:
 
 **Check backups are running:** `ls -lt backups | head`. The newest files should be less than a day old.
 
-## 4. Restoring
+## 5. Restoring
 
 ```bash
 ./deploy/restore.sh                       # list available backups
@@ -93,7 +141,7 @@ copy your saved `.env` into the folder (the installer then keeps it), copy the b
 
 **Practise a restore every quarter** on a spare server. An untested backup is not a backup.
 
-## 5. Upgrading
+## 6. Upgrading
 
 ```bash
 git pull
@@ -102,7 +150,7 @@ sudo ./install.sh
 The installer backs up first, rebuilds, applies database changes and restarts. Users may see a
 brief interruption: upgrade outside working hours.
 
-## 6. Everyday checks and troubleshooting
+## 7. Everyday checks and troubleshooting
 
 | Task | Command |
 |---|---|
@@ -132,7 +180,7 @@ to rebuild with it enabled. Leave both unset to keep error tracking off; nothing
 until a DSN is configured. Frontend events never include the page's cookies or form field values
 (`sendDefaultPii: false`); backend events never include request bodies or user PII for the same reason.
 
-## 7. Things never to do
+## 8. Things never to do
 
 * **Never change `ERP_FIELD_ENCRYPTION_KEY`** in `.env`: MFA secrets and ETA credentials are encrypted with it.
 * **Never lose `.env`.** Keep the off-server copy current.
@@ -142,7 +190,7 @@ until a DSN is configured. Frontend events never include the page's cookies or f
   itself; corrections are made with reversing entries in the application, which keeps the audit trail intact.
 * **Never expose the database port** or disable the firewall.
 
-## 8. What runs where
+## 9. What runs where
 
 ```
 Internet ─443─▶ caddy  (HTTPS certificates, HTTP→HTTPS redirect)

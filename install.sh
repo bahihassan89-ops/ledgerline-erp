@@ -133,6 +133,6 @@ cat <<MSG
   1. Sign in with the admin login above. You will scan a QR code with an authenticator app
      (Google/Microsoft Authenticator) and then choose your own password.
   2. Copy .env to a safe place OFF this server (password manager / sealed envelope).
-  3. Arrange off-site copies of the ./backups folder (see docs/OPERATIONS.md §3).
+  3. Arrange off-site copies of the ./backups folder (see docs/OPERATIONS.md §4).
   4. Create users for the team under Administration → Users and assign each person a role.
 MSG

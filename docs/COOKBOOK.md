@@ -512,7 +512,7 @@ any other action, so there's a record of who asked for it and when.
 **Scheduling is already running in the background** (every 24 hours by default) — this button is for
 the "I need one right now" case, it doesn't replace the schedule. An administrator can change how
 often the schedule runs and how many sets are kept (`BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAILY`,
-`BACKUP_KEEP_MONTHS` in `.env` — see `OPERATIONS.md` §3) and can tell this screen about a configured
+`BACKUP_KEEP_MONTHS` in `.env` — see `OPERATIONS.md` §4) and can tell this screen about a configured
 retention window; the sub-text on the page states plainly if no cloud destination is wired up yet, so
 nobody assumes backups are leaving the server when they aren't.
 
@@ -521,11 +521,11 @@ automatically (14 daily + 1/month for 60 months by default, matching the 5-year 
 for accounting books and e-invoices under Law 206/2020). The architecture is ready to add one (push from the
 end of `deploy/backup/backup.sh`, after encryption — see the comment at the top of that file) the
 moment a destination (S3, Backblaze, a second server, etc.) is chosen; until then, **copy backups off
-the server yourself** — see `OPERATIONS.md` §3 for the `rclone`/`rsync` one-liners. A backup that only
+the server yourself** — see `OPERATIONS.md` §4 for the `rclone`/`rsync` one-liners. A backup that only
 lives on the machine that might fail is not a backup.
 
 **Restoring** from any backup set is a server-side operation (`./deploy/restore.sh`), not a button in
-the app — see `OPERATIONS.md` §4. Practise it every quarter on a spare server.
+the app — see `OPERATIONS.md` §5. Practise it every quarter on a spare server.
 
 ---
 
