@@ -186,8 +186,8 @@ export function Users() {
   const [r, setR] = useState<any>(null)
   const { run, busy } = useAction()
   const saveUser = async () => {
-    const { id, roles: _r, global_roles: _gr, locked, mfa_enabled, last_login, ...b } = u
-    void _r; void _gr; void locked; void mfa_enabled; void last_login
+    const { id, roles: _r, global_roles: _gr, locked, mfa_enabled, last_login, membership_active, is_active, ...b } = u
+    void _r; void _gr; void locked; void mfa_enabled; void last_login; void membership_active; void is_active
     if (!b.password) delete b.password
     if (await run(() => (id ? patch(`/users/${id}/`, b) : post('/users/', b)), 'User saved')) { setU(null); users.reload() }
   }
@@ -197,15 +197,15 @@ export function Users() {
   return (
     <>
       <PageHead title="Users & Roles" sub="Roles carry a managerial level (0–5), an approval limit and fine-grained permissions. You can only grant rights you hold yourself."
-        actions={can('iam.user.manage') && (tab === 'users' ? <button className="primary" onClick={() => setU({ username: '', email: '', first_name: '', last_name: '', is_active: true, role_ids: [], global_role_ids: [], password: '' })}>+ New user</button> : can('iam.role.manage') && <button className="primary" onClick={() => setR({ name: '', level: 1, permissions: [], approval_limit: '0', active: true })}>+ New role</button>)} />
+        actions={can('iam.user.manage') && (tab === 'users' ? <button className="primary" onClick={() => setU({ username: '', email: '', first_name: '', last_name: '', role_ids: [], global_role_ids: [], password: '' })}>+ New user</button> : can('iam.role.manage') && <button className="primary" onClick={() => setR({ name: '', level: 1, permissions: [], approval_limit: '0', active: true })}>+ New role</button>)} />
       <Tabs tabs={[['users', 'Users'], ['roles', 'Roles & permissions']]} value={tab} onChange={setTab} />
       {tab === 'users' ? <div className="card"><DataTable rows={users.data?.results} onRow={(x) => can('iam.user.manage') && setU({ ...x, role_ids: x.roles.map((y: any) => y.id), global_role_ids: x.global_roles.map((y: any) => y.id), password: '' })} cols={[
         { key: 'username', title: 'Username' }, { key: 'name', title: 'Name', render: (x) => `${x.first_name} ${x.last_name}` }, { key: 'email', title: 'Email' },
         { key: 'roles', title: 'Roles', render: (x) => <>{x.roles.map((y: any) => <span key={y.id} className="badge" style={{ marginRight: 4 }}>{y.name}</span>)}{x.global_roles.map((y: any) => <span key={`g${y.id}`} className="badge warn" style={{ marginRight: 4 }} title="Global (cross-company) role">{y.name}</span>)}</> },
         { key: 'mfa', title: 'MFA', render: (x) => x.mfa_enabled ? <span className="badge ok">On</span> : <span className="badge">Off</span> },
-        { key: 'st', title: 'Status', render: (x) => <>{!x.is_active && <span className="badge bad">Disabled</span>} {x.locked && <span className="badge bad">Locked</span>}</> },
+        { key: 'st', title: 'Status', render: (x) => <>{!x.membership_active && <span className="badge bad">Removed from company</span>} {!x.is_active && <span className="badge bad">Disabled</span>} {x.locked && <span className="badge bad">Locked</span>}</> },
         { key: 'last_login', title: 'Last login', render: (x) => x.last_login ? new Date(x.last_login).toLocaleString() : '—' },
-        { key: 'a', title: '', render: (x) => can('iam.user.manage') && x.id !== me?.id && <div className="row" onClick={(e) => e.stopPropagation()}>{x.locked && <button className="sm" onClick={() => act(x.id, 'unlock', 'Unlock this account')}>Unlock</button>}{x.mfa_enabled && <button className="sm" onClick={() => act(x.id, 'reset_mfa', 'Reset MFA (user must re-enrol)')}>Reset MFA</button>}</div> }]} /></div>
+        { key: 'a', title: '', render: (x) => can('iam.user.manage') && x.id !== me?.id && <div className="row" onClick={(e) => e.stopPropagation()}>{x.locked && <button className="sm" onClick={() => act(x.id, 'unlock', 'Unlock this account')}>Unlock</button>}{x.mfa_enabled && <button className="sm" onClick={() => act(x.id, 'reset_mfa', 'Reset MFA (user must re-enrol)')}>Reset MFA</button>}{x.membership_active ? <button className="sm danger" onClick={() => act(x.id, 'deactivate', `Remove ${x.username} from this company? They keep their account and access to any other company they're staffed on`)}>Remove</button> : <button className="sm" onClick={() => act(x.id, 'reactivate', `Restore ${x.username} to this company, with the roles they had before`)}>Restore</button>}</div> }]} /></div>
         : <div className="card"><DataTable rows={roles.data} onRow={(x) => can('iam.role.manage') && setR({ ...x })} cols={[{ key: 'name', title: 'Role' }, { key: 'level', title: 'Level', render: (x) => `L${x.level}` },
           { key: 'approval_limit', title: 'Approval limit', num: true, render: (x) => x.approval_limit === null ? 'Unlimited' : money(x.approval_limit) }, { key: 'n', title: 'Permissions', num: true, render: (x) => x.permissions.length }, { key: 'description', title: 'Description' }]} /></div>}
       {u && <Modal title={u.id ? u.username : 'New user'} onClose={() => setU(null)} footer={<><button onClick={() => setU(null)}>Cancel</button><button className="primary" disabled={busy} onClick={saveUser}>Save</button></>}>
@@ -215,7 +215,7 @@ export function Users() {
         {canGlobal('company.activate') && <Field label="Global roles (cross-company authority)" hint="CEO-only. Spans every company -- e.g. final approval to activate a new company, or viewing the team-activity portal across all companies.">
           {globalRoles.data?.map((x) => <label key={x.id} className="check"><input type="checkbox" checked={u.global_role_ids.includes(x.id)} onChange={(e) => setU({ ...u, global_role_ids: e.target.checked ? [...u.global_role_ids, x.id] : u.global_role_ids.filter((i: number) => i !== x.id) })} />{x.name} <span className="muted">L{x.level}</span></label>)}
         </Field>}
-        <label className="check"><input type="checkbox" checked={u.is_active} onChange={(e) => setU({ ...u, is_active: e.target.checked })} />Active</label>
+        {u.id && !u.membership_active && <div className="alert warn">Removed from this company. Use the Restore button on the list to bring them back instead of editing roles here.</div>}
       </Modal>}
       {r && <Modal wide title={r.id ? r.name : 'New role'} onClose={() => setR(null)} footer={<><button onClick={() => setR(null)}>Cancel</button><button className="primary" disabled={busy} onClick={saveRole}>Save</button></>}>
         <div className="grid form"><Field label="Name"><input value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} /></Field>

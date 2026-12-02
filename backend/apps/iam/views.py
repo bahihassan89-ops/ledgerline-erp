@@ -10,7 +10,7 @@ from apps.core.exceptions import BusinessError
 
 from . import presence
 from .access import ErpPermission, GlobalPermission, resolve_company
-from .models import GlobalRole, PresenceEvent, Role, Team, User, UserPresence
+from .models import GlobalRole, Membership, PresenceEvent, Role, Team, User, UserPresence
 from .permissions_catalog import CATALOG, GLOBAL_CATALOG
 from .serializers import (GlobalRoleSerializer, PresenceEventSerializer, RoleSerializer, TeamSerializer,
                           UserPresenceSerializer, UserSerializer)
@@ -80,6 +80,12 @@ class UserViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def deactivate(self, request, pk=None):
+        """Remove this user from the current company only: flips their Membership.active, not
+        the global User.is_active. Their account and any membership in other companies are
+        untouched -- someone staffed on two companies and removed from one keeps working the
+        other. Login/permission checks at this company already filter on Membership.active
+        (User.membership / permissions_for), so this immediately revokes access without a
+        password reset or deleting their history (postings, approvals, audit trail stay intact)."""
         u = self.get_object()
         if u.pk == request.user.pk:
             raise BusinessError("You cannot deactivate yourself.", "self_action")
@@ -88,6 +94,19 @@ class UserViewSet(viewsets.ModelViewSet):
             m.active = False
             m.save(update_fields=["active"])
         audit.record("deactivate_membership", u)
+        return Response({"ok": True})
+
+    @action(detail=True, methods=["post"])
+    def reactivate(self, request, pk=None):
+        """Undo deactivate(): restore this user's access to the current company. Their roles were
+        left untouched on removal, so they come back with whatever they held before."""
+        u = self.get_object()
+        m = Membership.objects.filter(user=u, company=resolve_company(request)).first()
+        if not m:
+            raise BusinessError("This user was never a member of this company.", "no_membership")
+        m.active = True
+        m.save(update_fields=["active"])
+        audit.record("reactivate_membership", u)
         return Response({"ok": True})
 
 

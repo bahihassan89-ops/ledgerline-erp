@@ -129,13 +129,23 @@ class UserSerializer(serializers.ModelSerializer):
     global_role_ids = serializers.ListField(child=serializers.IntegerField(), write_only=True, required=False)
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
     locked = serializers.SerializerMethodField()
+    membership_active = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = ["id", "username", "email", "first_name", "last_name", "is_active", "mfa_enabled", "last_login",
                   "roles", "role_ids", "global_roles", "global_role_ids", "password", "locked",
-                  "must_change_password"]
-        read_only_fields = ["mfa_enabled", "last_login"]
+                  "must_change_password", "membership_active"]
+        # is_active is the GLOBAL account switch (used at login, apps.iam.auth_views) -- it is
+        # NOT scoped to the current company, so this per-company admin screen must not let someone
+        # toggle it (that would silently lock the user out of every OTHER company they also
+        # belong to). "Remove from this company" is membership_active below, via the dedicated
+        # deactivate/reactivate actions on UserViewSet, which only touch this company's Membership.
+        read_only_fields = ["is_active", "mfa_enabled", "last_login"]
+
+    def get_membership_active(self, obj):
+        m = obj.memberships.filter(company=self.context["company"]).first()
+        return m.active if m else True
 
     def get_global_roles(self, obj):
         return [{"id": r.pk, "name": r.name, "level": r.level} for r in obj.global_roles.filter(active=True)]
