@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
-from .models import (AuditLog, B2CEreceiptStatus, Branch, Company, CompanyModule, CompanyType, CostCenter, Currency,
-                     ExchangeRate, Notification, PushSubscription)
+from .models import (AuditLog, B2CEreceiptStatus, Branch, Company, CompanyModule, CompanySettingsChangeRequest,
+                     CompanyType, CostCenter, Currency, ExchangeRate, Notification, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers_base import CompanyScopedSerializer
 
@@ -54,13 +54,11 @@ class CompanySerializer(serializers.ModelSerializer):
                 node = node.parent
         return attrs
 
-    def validate_lock_date(self, value):
-        old = self.instance.lock_date if self.instance else None
-        if old and (value is None or value < old):
-            req = self.context.get("request")
-            if not req or not req.user.permissions_for(self.instance.pk) >= {"ledger.period.lock"}:
-                raise serializers.ValidationError("Moving the lock date backwards requires the period-lock permission.")
-        return value
+    # Item #8 (FC's Section 3 and Section 17 item 4 review): moving lock_date backwards used to
+    # need a direct ledger.period.lock check right here. That's now redundant -- EVERY field on
+    # this serializer, in EITHER direction, is routed through the mandatory second-approval flow
+    # in apps.core.services.request_company_settings_change (see CompanyViewSetCurrent.current),
+    # which is strictly stricter than this single-field special case ever was.
 
 
 class ExchangeRateSerializer(CompanyScopedSerializer):
@@ -127,6 +125,17 @@ class CompanyModuleSerializer(serializers.ModelSerializer):
 
     def get_description(self, obj):
         return MODULE_REGISTRY.get(obj.module_code, "")
+
+
+class CompanySettingsChangeRequestSerializer(serializers.ModelSerializer):
+    """Read-only projection of a company-settings maker-checker request (item #8). Creation and
+    application both go through apps.core.services (request_company_settings_change /
+    apply_company_settings_change via CompanyViewSetCurrent.current / apply_settings_change),
+    never a bare .save() here."""
+    class Meta:
+        model = CompanySettingsChangeRequest
+        fields = ["id", "changes", "diff_summary", "reason", "state", "created_at", "created_by"]
+        read_only_fields = fields
 
 
 class RejectCompanySerializer(serializers.Serializer):

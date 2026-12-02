@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.core.serializers_base import CompanyScopedSerializer
 
 from .models import (Account, AccountingSettings, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine,
-                     Tax, TaxRateChangeRequest)
+                     PeriodReopenRequest, Tax, TaxRateChangeRequest, YearEndCloseRequest)
 
 
 class AccountSerializer(CompanyScopedSerializer):
@@ -111,6 +111,29 @@ class TaxRateChangeRequestSerializer(CompanyScopedSerializer):
         if not (0 <= value <= 100):
             raise serializers.ValidationError("Rate must be between 0 and 100.")
         return value
+
+
+class PeriodReopenRequestSerializer(CompanyScopedSerializer):
+    """Read/write for the locked-period-reopen maker-checker workflow (item #8). Creation goes
+    through request_period_reopen() (see FiscalPeriodViewSet.request_reopen), never a bare
+    .save() -- from_state is always snapshotted correctly and ensure_approved() always runs."""
+    period_name = serializers.CharField(source="period.name", read_only=True)
+
+    class Meta:
+        model = PeriodReopenRequest
+        fields = ["id", "period", "period_name", "from_state", "reason", "state", "created_at", "created_by"]
+        read_only_fields = ["id", "from_state", "state", "created_at", "created_by"]
+
+
+class YearEndCloseRequestSerializer(CompanyScopedSerializer):
+    """Read/write for the year-end-close maker-checker workflow (item #8). Creation goes through
+    request_year_end_close() (see FiscalYearViewSet.close_year), never a bare .save()."""
+    fiscal_year_name = serializers.CharField(source="fiscal_year.name", read_only=True)
+
+    class Meta:
+        model = YearEndCloseRequest
+        fields = ["id", "fiscal_year", "fiscal_year_name", "reason", "state", "created_at", "created_by"]
+        read_only_fields = ["id", "state", "created_at", "created_by"]
 
 
 class AccountingSettingsSerializer(CompanyScopedSerializer):

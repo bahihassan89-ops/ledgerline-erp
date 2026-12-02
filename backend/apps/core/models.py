@@ -7,6 +7,8 @@ from django.core.exceptions import ValidationError
 from django.db import connection, models, transaction
 from django.utils import timezone
 
+from .signals import audited
+
 MONEY = dict(max_digits=20, decimal_places=4, default=Decimal("0"))
 QTY = dict(max_digits=18, decimal_places=4, default=Decimal("0"))
 RATE = dict(max_digits=20, decimal_places=10)
@@ -385,6 +387,45 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.title}"
+
+
+@audited
+class CompanySettingsChangeRequest(CompanyScoped):
+    """The maker-checker 'document' for editing Company settings (item #8, FC's Section 3 and
+    Section 17 item 4 review -- "moving the lock date backwards" is just one field within this
+    broader, now-mandatory flow). `changes` stores the raw JSON-safe PATCH payload exactly as
+    submitted to CompanyViewSetCurrent.current -- not Python-native validated_data, since Decimal
+    and date values aren't directly JSON-serializable -- and is re-validated/applied through
+    CompanySerializer(company, data=req.changes, partial=True) at apply time, reusing the
+    serializer's own type coercion rather than hand-rolling per-field (de)serialisation. See
+    apps.core.services.request_company_settings_change / apply_company_settings_change."""
+    changes = models.JSONField(default=dict)
+    diff_summary = models.TextField(blank=True)
+    reason = models.TextField(blank=True)
+    state = models.CharField(max_length=10, default="draft")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Settings change for {self.company.name}"
+
+
+class CeoDigestLog(models.Model):
+    """One row per company per calendar month a CEO digest was sent (item #8: 'report to CEO
+    monthly' of Level-5 actions -- period reopens, company-settings changes, year-end closes).
+    Not @audited: this is itself a log of having reported, not a business document that needs
+    its own change history. See apps.core.management.commands.send_ceo_digest."""
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="ceo_digest_logs")
+    period = models.DateField(help_text="First day of the month this digest covers.")
+    sent_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = [("company", "period")]
+        ordering = ["-period"]
+
+    def __str__(self):
+        return f"{self.company.name} CEO digest for {self.period:%Y-%m}"
 
 
 class PushSubscription(models.Model):

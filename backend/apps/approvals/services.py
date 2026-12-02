@@ -20,6 +20,9 @@ DOC_MODELS = {
     DocumentType.PARTNER_BANK_CHANGE: "partners.PartnerBankChangeRequest",
     DocumentType.TAX_RATE_CHANGE: "ledger.TaxRateChangeRequest",
     DocumentType.ETA_SETTINGS_CHANGE: "einvoice.EtaSettingsChangeRequest",
+    DocumentType.PERIOD_REOPEN: "ledger.PeriodReopenRequest",
+    DocumentType.COMPANY_SETTINGS_CHANGE: "core.CompanySettingsChangeRequest",
+    DocumentType.YEAR_END_CLOSE: "ledger.YearEndCloseRequest",
 }
 
 

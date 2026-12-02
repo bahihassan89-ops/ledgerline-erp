@@ -299,6 +299,43 @@ class TaxRateChangeRequest(CompanyScoped):
         return f"Rate change for {self.tax.code}: {self.current_rate}% -> {self.proposed_rate}%"
 
 
+@audited
+class PeriodReopenRequest(CompanyScoped):
+    """The maker-checker 'document' for reopening a LOCKED fiscal period (item #8 / FC's Section
+    17 item 4 and Section 3 review): a Controller (ledger.period.close) may propose reopening a
+    locked period with a recorded reason, but it only takes effect once a second, CFO/CEO-level
+    approver clears it via the generic apps.approvals flow. See
+    apps.ledger.services.request_period_reopen / apply_period_reopen."""
+    period = models.ForeignKey(FiscalPeriod, on_delete=models.PROTECT, related_name="reopen_requests")
+    from_state = models.CharField(max_length=8, choices=PeriodState.choices)
+    reason = models.TextField(blank=True)
+    state = models.CharField(max_length=10, default="draft")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Reopen {self.period.name} (from {self.from_state})"
+
+
+@audited
+class YearEndCloseRequest(CompanyScoped):
+    """The maker-checker 'document' for running the year-end close (item #8 / FC's Section 17
+    item 4): the CFO (ledger.year.close) may propose closing a fiscal year with a recorded
+    reason, but the closing entry is only posted once a second approver (another CFO, or the
+    CEO acting via the cross-company override in apps.iam.models.User) clears it. See
+    apps.ledger.services.request_year_end_close / apply_year_end_close."""
+    fiscal_year = models.ForeignKey(FiscalYear, on_delete=models.PROTECT, related_name="close_requests")
+    reason = models.TextField(blank=True)
+    state = models.CharField(max_length=10, default="draft")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Year-end close for {self.fiscal_year.name}"
+
+
 class AccountingSettings(models.Model):
     """Default accounts the sub-ledgers post to."""
     company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name="accounting")

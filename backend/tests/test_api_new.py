@@ -4,7 +4,7 @@ from rest_framework.test import APIClient
 from apps.billing import services as billing
 from apps.billing.models import Invoice, InvoiceLine
 
-from .conftest import PWD, make_user
+from .conftest import PWD, YEAR, make_user
 from apps.iam.models import User
 
 
@@ -222,3 +222,123 @@ def test_b2c_ereceipt_gate_blocks_company_approval_via_api(eg):
 
     r = cl.post(f"/api/company-approvals/{cid}/approve/")
     assert r.status_code == 200, r.content[:300]
+
+
+def test_period_reopen_request_flow_via_api(eg):
+    # Item #8 (FC's Section 3 and Section 17 item 4 review): reopening a LOCKED period now
+    # always requires a second, CFO/CEO-level approval with a recorded reason.
+    from apps.ledger import services as gl
+    from apps.ledger.models import FiscalPeriod, PeriodState
+
+    controller = make_user(eg.c, "eg_ctrl3", "Financial Controller")
+    period = FiscalPeriod.objects.filter(company=eg.c).order_by("start_date").first()
+    gl.set_period_state(period, PeriodState.CLOSED, controller)
+    gl.set_period_state(period, PeriodState.LOCKED, eg.cfo)
+
+    ctrl_cl = client(eg, controller)
+    cfo_cl = client(eg, eg.cfo)
+
+    # The old direct path is still blocked outright for a locked period.
+    r = ctrl_cl.post(f"/api/fiscal-periods/{period.pk}/set_state/", {"state": "open"}, format="json")
+    assert r.status_code == 422 and "reopen request" in r.content.decode(), r.content[:300]
+
+    r = ctrl_cl.post(f"/api/fiscal-periods/{period.pk}/request-reopen/",
+                     {"reason": "year-end audit adjustment"}, format="json")
+    assert r.status_code == 202, r.content[:300]
+    req_id = r.data["request"]["id"]
+    assert r.data["request"]["state"] == "to_approve"
+
+    period.refresh_from_db()
+    assert period.state == PeriodState.LOCKED  # untouched until applied
+
+    from apps.approvals.models import ApprovalRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="period_reopen").pk
+    # The controller who made the request cannot decide it themselves.
+    r = ctrl_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 422 and "Segregation" in r.content.decode(), r.content[:300]
+
+    r = cfo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 200, r.content[:300]
+
+    r = cfo_cl.post("/api/fiscal-periods/apply-reopen/", {"request": req_id}, format="json")
+    assert r.status_code == 200, r.content[:300]
+    period.refresh_from_db()
+    assert period.state == PeriodState.OPEN
+
+
+def test_company_settings_change_request_flow_via_api(eg):
+    # Item #8 continued: EVERY field on Company (not just lock_date) now goes through the same
+    # mandatory second-approval flow when edited via /api/company/current/.
+    from apps.iam.models import GlobalRole, User
+
+    acc_cl = client(eg, eg.accountant)
+    cfo_cl = client(eg, eg.cfo)
+
+    r = acc_cl.patch("/api/company/current/", {"lock_date": str(eg.d(1, 31))}, format="json")
+    assert r.status_code == 403, r.content[:300]  # core.company.manage is CFO-only
+
+    assert eg.c.lock_date is None
+    r = cfo_cl.patch("/api/company/current/",
+                     {"lock_date": str(eg.d(1, 31)), "reason": "month-end close"}, format="json")
+    assert r.status_code == 202, r.content[:300]
+    req_id = r.data["request"]["id"]
+    assert r.data["request"]["state"] == "to_approve"
+
+    eg.c.refresh_from_db()
+    assert eg.c.lock_date is None  # untouched until applied
+
+    from apps.approvals.models import ApprovalRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="company_settings_change").pk
+    # The CFO who made the request cannot approve their own request -- only core.company.manage
+    # holder in this company is the CFO, so a genuine second approver has to come from somewhere
+    # else: the global CEO's cross-company auto-elevation (apps.iam.models.User).
+    r = cfo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 422 and "Segregation" in r.content.decode(), r.content[:300]
+
+    ceo = User.objects.create_user(username="eg_ceo2", email="eg_ceo2@t.local", password=PWD)
+    ceo.global_roles.add(GlobalRole.objects.get(name="CEO"))
+    ceo_cl = client(eg, ceo)
+    r = ceo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 200, r.content[:300]
+
+    r = cfo_cl.post("/api/company/apply-settings-change/", {"request": req_id}, format="json")
+    assert r.status_code == 200, r.content[:300]
+    eg.c.refresh_from_db()
+    assert eg.c.lock_date == eg.d(1, 31)
+
+
+def test_year_end_close_request_flow_via_api(eg):
+    # Item #8 continued: running the year-end close now always opens a maker-checker request
+    # instead of posting the closing entry immediately.
+    from apps.iam.models import GlobalRole, User
+    from apps.ledger import services as gl
+    from apps.ledger.models import FiscalPeriod, FiscalYear, PeriodState
+
+    fy = FiscalYear.objects.get(company=eg.c, name=str(YEAR))
+    for p in FiscalPeriod.objects.filter(company=eg.c, fiscal_year=fy):
+        gl.set_period_state(p, PeriodState.CLOSED, eg.cfo)
+
+    cfo_cl = client(eg, eg.cfo)
+    r = cfo_cl.post(f"/api/fiscal-years/{fy.pk}/close_year/", {"reason": "year-end"}, format="json")
+    assert r.status_code == 202, r.content[:300]
+    req_id = r.data["request"]["id"]
+    assert r.data["request"]["state"] == "to_approve"
+
+    fy.refresh_from_db()
+    assert not fy.closed  # untouched until applied
+
+    from apps.approvals.models import ApprovalRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="year_end_close").pk
+    r = cfo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 422 and "Segregation" in r.content.decode(), r.content[:300]
+
+    ceo = User.objects.create_user(username="eg_ceo3", email="eg_ceo3@t.local", password=PWD)
+    ceo.global_roles.add(GlobalRole.objects.get(name="CEO"))
+    ceo_cl = client(eg, ceo)
+    r = ceo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 200, r.content[:300]
+
+    r = cfo_cl.post("/api/fiscal-years/apply-close-year/", {"request": req_id}, format="json")
+    assert r.status_code == 200 and r.data["closed"], r.content[:300]
+    fy.refresh_from_db()
+    assert fy.closed

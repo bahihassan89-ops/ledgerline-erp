@@ -18,11 +18,12 @@ from apps.core.models import Branch
 from apps.iam.access import ErpPermission, GlobalPermission, has_perm, require, require_global, resolve_company
 
 from . import reports, services
-from .models import (Account, EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine, PeriodState,
-                     Tax, TaxRateChangeRequest)
+from .models import (Account, EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine,
+                     PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest, YearEndCloseRequest)
 from .serializers import (AccountingSettingsSerializer, AccountSerializer, FiscalPeriodSerializer,
-                          FiscalYearSerializer, JournalEntrySerializer, JournalSerializer, TaxRateChangeRequestSerializer,
-                          TaxSerializer)
+                          FiscalYearSerializer, JournalEntrySerializer, JournalSerializer,
+                          PeriodReopenRequestSerializer, TaxRateChangeRequestSerializer, TaxSerializer,
+                          YearEndCloseRequestSerializer)
 
 
 def parse_date(value, default=None, name="date"):
@@ -112,7 +113,8 @@ class TaxRateChangeRequestViewSet(CompanyViewSet):
 class FiscalYearViewSet(CompanyReadOnlyViewSet):
     queryset = FiscalYear.objects.prefetch_related("periods")
     serializer_class = FiscalYearSerializer
-    perms = {"list": "ledger.entry.view", "open_year": "ledger.period.manage", "close_year": "ledger.year.close"}
+    perms = {"list": "ledger.entry.view", "open_year": "ledger.period.manage", "close_year": "ledger.year.close",
+             "apply_close_year": "ledger.year.close"}
     http_method_names = ["get", "post", "head", "options"]
     pagination_class = None
 
@@ -127,15 +129,26 @@ class FiscalYearViewSet(CompanyReadOnlyViewSet):
 
     @action(detail=True, methods=["post"])
     def close_year(self, request, pk=None):
+        # Item #8 (FC's Section 17 item 4 review): running the year-end close now always opens a
+        # maker-checker request instead of posting the closing entry immediately -- see
+        # services.request_year_end_close / apply_year_end_close.
         fy = self.get_object()
-        entry = services.close_fiscal_year(fy, request.user)
+        req = services.request_year_end_close(fy, request.user, reason=request.data.get("reason", ""))
+        return Response({"pending_approval": req.state not in ("approved", "done"),
+                         "request": YearEndCloseRequestSerializer(req).data}, status=202)
+
+    @action(detail=False, methods=["post"], url_path="apply-close-year")
+    def apply_close_year(self, request):
+        req = get_object_or_404(YearEndCloseRequest, pk=request.data.get("request"), company=self.company)
+        entry = services.apply_year_end_close(req, request.user)
         return Response({"closed": True, "closing_entry": entry.number if entry else None})
 
 
 class FiscalPeriodViewSet(CompanyReadOnlyViewSet):
     queryset = FiscalPeriod.objects.all()
     serializer_class = FiscalPeriodSerializer
-    perms = {"list": "ledger.entry.view", "set_state": ["ledger.period.close", "ledger.period.lock"]}
+    perms = {"list": "ledger.entry.view", "set_state": ["ledger.period.close", "ledger.period.lock"],
+             "request_reopen": "ledger.period.close", "apply_reopen": "ledger.period.close"}
     http_method_names = ["get", "post", "head", "options"]
     filterset_fields = ["fiscal_year", "state"]
     pagination_class = None
@@ -146,6 +159,22 @@ class FiscalPeriodViewSet(CompanyReadOnlyViewSet):
         if state not in PeriodState.values:
             raise drf_serializers.ValidationError({"state": f"One of {PeriodState.values}"})
         p = services.set_period_state(self.get_object(), state, request.user)
+        return Response(FiscalPeriodSerializer(p).data)
+
+    @action(detail=True, methods=["post"], url_path="request-reopen")
+    def request_reopen(self, request, pk=None):
+        # Item #8 (FC's Section 3 and Section 17 item 4 review): reopening a LOCKED period now
+        # always requires a second, CFO/CEO-level approval with a recorded reason -- see
+        # services.request_period_reopen / apply_period_reopen and set_period_state()'s
+        # force_reopen guard, which only apply_period_reopen() may ever pass True.
+        req = services.request_period_reopen(self.get_object(), request.user, reason=request.data.get("reason", ""))
+        return Response({"pending_approval": req.state not in ("approved", "done"),
+                         "request": PeriodReopenRequestSerializer(req).data}, status=202)
+
+    @action(detail=False, methods=["post"], url_path="apply-reopen")
+    def apply_reopen(self, request):
+        req = get_object_or_404(PeriodReopenRequest, pk=request.data.get("request"), company=self.company)
+        p = services.apply_period_reopen(req, request.user)
         return Response(FiscalPeriodSerializer(p).data)
 
 

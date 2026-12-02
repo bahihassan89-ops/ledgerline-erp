@@ -49,7 +49,21 @@ export function Periods() {
     if (await run(() => post(`/fiscal-periods/${p.id}/set_state/`, { state }), `${p.name}: ${state}`)) reload()
   }
   const openYear = async () => { const y = window.prompt('Start year of the new fiscal year:', String(new Date().getFullYear() + 1)); if (y && await run(() => post('/fiscal-years/open/', { start_year: Number(y) }), 'Fiscal year created')) reload() }
-  const closeYear = async (fy: any) => { if (!window.confirm(`Run year-end closing for ${fy.name}? Income and expense balances will be transferred to Retained Earnings.`)) return; const r = await run(() => post(`/fiscal-years/${fy.id}/close_year/`), 'Year closed'); if (r) { reload(); if (r.closing_entry) setClosing(null) } }
+  // Item #8 (FC's Section 17 item 4 review): year-end close now always opens a maker-checker
+  // request instead of posting the closing entry immediately -- close_year's response is
+  // {pending_approval, request}, never a closing entry, so there's nothing to show here until a
+  // second CFO/CEO-level approver clears it via the Approvals page and someone applies it.
+  const closeYear = async (fy: any) => {
+    if (!window.confirm(`Request year-end closing for ${fy.name}? This needs a second CFO/CEO-level approval before it takes effect.`)) return
+    const reason = window.prompt('Reason for year-end close (recorded for audit):') ?? ''
+    if (await run(() => post(`/fiscal-years/${fy.id}/close_year/`, { reason }), 'Year-end close requested — pending approval')) reload()
+  }
+  // Item #8 continued: a LOCKED period can no longer be reopened directly -- this opens the same
+  // kind of maker-checker request, applied later once a second approver clears it.
+  const requestReopen = async (p: any) => {
+    const reason = window.prompt(`Reason for reopening ${p.name} (recorded for audit):`) ?? ''
+    if (await run(() => post(`/fiscal-periods/${p.id}/request-reopen/`, { reason }), 'Reopen requested — pending approval')) reload()
+  }
   return (
     <>
       <PageHead title="Fiscal Years & Periods" sub="Open → Closed (only privileged users may post) → Locked (nobody may post, permanent)." actions={can('ledger.period.manage') && <button className="primary" onClick={openYear}>+ Open fiscal year</button>} />
@@ -64,6 +78,7 @@ export function Periods() {
             { key: 'a', title: '', render: (p) => <div className="row" style={{ justifyContent: 'flex-end' }}>
               {p.state === 'open' && can('ledger.period.close') && <button className="sm" onClick={() => setState(p, 'closed')}>Close</button>}
               {p.state === 'closed' && can('ledger.period.close') && <button className="sm" onClick={() => setState(p, 'open')}>Reopen</button>}
+              {p.state === 'locked' && can('ledger.period.close') && <button className="sm" onClick={() => requestReopen(p)}>Request reopen</button>}
               {p.state !== 'locked' && can('ledger.period.lock') && <button className="sm danger" onClick={() => setState(p, 'locked')}>Lock</button>}</div> }]} />
         </div>))}</div>
       {closing && <EntryById id={closing} onClose={() => setClosing(null)} />}
@@ -86,12 +101,20 @@ export function Settings() {
 }
 
 function CompanyTab() {
-  const { data, setData } = useFetch<any>('/company/current/')
+  const { data, setData, reload } = useFetch<any>('/company/current/')
   const { run, busy } = useAction()
   const { can } = useAuth()
   if (!data) return null
   const set = (k: string, v: any) => setData({ ...data, [k]: v })
   const ro = !can('core.company.manage')
+  // Item #8 (FC's Section 3 and Section 17 item 4 review): EVERY field here now goes through a
+  // mandatory second, CFO/CEO-level approval -- the PATCH no longer applies immediately, so
+  // re-fetch the real (still-unapplied) company record afterwards instead of leaving the form
+  // showing the pending edit as if it had already taken effect.
+  const save = async () => {
+    const reason = window.prompt('Reason for this settings change (recorded for audit):') ?? ''
+    if (await run(() => patch('/company/current/', { ...data, reason }), 'Settings change requested — pending approval')) reload()
+  }
   return <div className="card card-body stack">
     <div className="grid form">
       {[['name', 'Trading name'], ['name_ar', 'الاسم التجاري بالعربية'], ['legal_name', 'Legal name'], ['tax_number', 'Tax registration no. (9 digits)'], ['registration_number', 'Commercial registration'], ['tax_office', 'Tax office (المأمورية)'], ['country', 'Country']].map(([k, l]) => <Field key={k} label={l}><input value={data[k] || ''} onChange={(e) => set(k, e.target.value)} disabled={ro} /></Field>)}
@@ -100,7 +123,7 @@ function CompanyTab() {
       <Field label="Bill price tolerance %" hint="3-way match: allowed excess over PO price"><input className="num" value={data.bill_price_tolerance_pct} onChange={(e) => set('bill_price_tolerance_pct', e.target.value)} disabled={ro} /></Field>
     </div>
     <Field label="Address"><textarea rows={2} value={data.address} onChange={(e) => set('address', e.target.value)} disabled={ro} /></Field>
-    {!ro && <div><button className="primary" disabled={busy} onClick={() => run(() => patch('/company/current/', data), 'Company saved')}>Save</button></div>}
+    {!ro && <div><button className="primary" disabled={busy} onClick={save}>Save</button></div>}
   </div>
 }
 

@@ -6,6 +6,7 @@ import uuid
 
 from django.conf import settings
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -24,13 +25,13 @@ from . import services
 from .api import CompanyReadOnlyViewSet, CompanyViewSet
 from .audit import record as audit_record
 from .exceptions import BusinessError
-from .models import (AuditLog, Branch, Company, CompanyModule, CompanyState, CostCenter, Currency, ExchangeRate,
-                     Notification, PushSubscription)
+from .models import (AuditLog, Branch, Company, CompanyModule, CompanySettingsChangeRequest, CompanyState,
+                     CostCenter, Currency, ExchangeRate, Notification, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers import (AuditLogSerializer, B2CEreceiptStatusSerializer, BranchSerializer,
                           CompanyDraftCreateSerializer, CompanyLiteSerializer, CompanyModuleSerializer,
-                          CompanyProvisioningSerializer, CompanySerializer, CostCenterSerializer,
-                          CurrencySerializer, ExchangeRateSerializer, NotificationSerializer,
+                          CompanyProvisioningSerializer, CompanySerializer, CompanySettingsChangeRequestSerializer,
+                          CostCenterSerializer, CurrencySerializer, ExchangeRateSerializer, NotificationSerializer,
                           PushSubscriptionSerializer, RejectCompanySerializer)
 
 
@@ -56,12 +57,18 @@ class CompanyLiteViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     pagination_class = None
 
 
-class CompanyViewSetCurrent(mixins.RetrieveModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
-    """The current company (from X-Company)."""
+class CompanyViewSetCurrent(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """The current company (from X-Company). Deliberately NOT mixins.UpdateModelMixin -- that
+    would expose a default detail-route PATCH at /company/{pk}/ that calls the base DRF update()
+    (a bare serializer.save(), bypassing the mandatory settings-change-approval flow below) in
+    addition to the `current` action. The frontend only ever calls /company/current/ (confirmed
+    via grep of Admin.tsx/Print.tsx), so removing the mixin closes that gap with no frontend
+    impact. See services.request_company_settings_change / apply_company_settings_change
+    (item #8, FC's Section 3 and Section 17 item 4 review)."""
     serializer_class = CompanySerializer
     permission_classes = [ErpPermission]
     perms = {"list": "core.company.view", "current": ["core.company.view", "ledger.account.view"],
-             "update": "core.company.manage", "b2c_ereceipt": "core.company.manage"}
+             "apply_settings_change": "core.company.manage", "b2c_ereceipt": "core.company.manage"}
 
     def get_object(self):
         return resolve_company(self.request)
@@ -72,10 +79,21 @@ class CompanyViewSetCurrent(mixins.RetrieveModelMixin, mixins.UpdateModelMixin, 
         if request.method == "PATCH":
             if "core.company.manage" not in request.user.permissions_for(company.pk):
                 return Response({"detail": "Missing permission: core.company.manage"}, status=403)
-            s = self.get_serializer(company, data=request.data, partial=True)
-            s.is_valid(raise_exception=True)
-            s.save()
-            return Response(s.data)
+            changes = {k: v for k, v in request.data.items() if k != "reason"}
+            reason = request.data.get("reason", "")
+            req = services.request_company_settings_change(company, request.user, changes=changes, reason=reason)
+            return Response({"pending_approval": req.state not in ("approved", "done"),
+                             "request": CompanySettingsChangeRequestSerializer(req).data}, status=202)
+        return Response(self.get_serializer(company).data)
+
+    @action(detail=False, methods=["post"], url_path="apply-settings-change")
+    def apply_settings_change(self, request):
+        """Separate from the approval decision itself (always the generic
+        ApprovalRequestViewSet.approve/reject) so any user holding core.company.manage can click
+        Apply once a request has cleared approval, not just the maker or the approver."""
+        req = get_object_or_404(CompanySettingsChangeRequest, pk=request.data.get("request"),
+                                company=self.get_object())
+        company = services.apply_company_settings_change(req, request.user)
         return Response(self.get_serializer(company).data)
 
     @action(detail=False, methods=["get", "post"], url_path="b2c-ereceipt")

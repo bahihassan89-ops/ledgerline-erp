@@ -75,7 +75,11 @@ services:
 
   scheduler:
     <<: *worker
-    command: sh -c "while true; do python manage.py run_recurring; sleep 3600; done"
+    # send_ceo_digest runs in the same hourly loop as run_recurring -- item #8 (FC's Section 3 and
+    # Section 17 item 4 review): it's idempotent per (company, calendar month) via CeoDigestLog, so
+    # running it every hour is harmless; it only actually sends once, the first time it's invoked
+    # after a given month has fully elapsed.
+    command: sh -c "while true; do python manage.py run_recurring; python manage.py send_ceo_digest; sleep 3600; done"
 
   frontend:
     build:

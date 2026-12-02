@@ -21,6 +21,9 @@ class DocumentType(models.TextChoices):
     PARTNER_BANK_CHANGE = "partner_bank_change", "Vendor/customer bank-detail change"
     TAX_RATE_CHANGE = "tax_rate_change", "Tax rate change"
     ETA_SETTINGS_CHANGE = "eta_settings_change", "ETA settings change"
+    PERIOD_REOPEN = "period_reopen", "Reopen a locked period"
+    COMPANY_SETTINGS_CHANGE = "company_settings_change", "Company settings change"
+    YEAR_END_CLOSE = "year_end_close", "Year-end close"
 
 
 @audited
@@ -28,7 +31,7 @@ class ApprovalRule(CompanyScoped):
     """Documents of `document_type` whose base-currency amount is >= `min_amount` need approval
     by each level in `approver_levels`, in order. The rule with the highest matching min_amount wins."""
     name = models.CharField(max_length=120)
-    document_type = models.CharField(max_length=20, choices=DocumentType.choices)
+    document_type = models.CharField(max_length=30, choices=DocumentType.choices)
     min_amount = models.DecimalField(max_digits=20, decimal_places=2)
     approver_levels = models.JSONField(default=list, help_text="e.g. [3, 4] = Senior Accountant then Controller")
     active = models.BooleanField(default=True)
@@ -47,7 +50,7 @@ class ApprovalRequest(CompanyScoped):
         REJECTED = "rejected", "Rejected"
         CANCELLED = "cancelled", "Cancelled"
 
-    document_type = models.CharField(max_length=20, choices=DocumentType.choices)
+    document_type = models.CharField(max_length=30, choices=DocumentType.choices)
     document_id = models.BigIntegerField()
     document_label = models.CharField(max_length=120)
     amount = models.DecimalField(max_digits=20, decimal_places=4)  # base currency

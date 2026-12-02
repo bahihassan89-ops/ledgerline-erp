@@ -21,7 +21,8 @@ from apps.core.models import Branch, ExchangeRate, Sequence
 from apps.core.money import ZERO, D, round_to
 
 from .models import (PL_CLASSES, Account, AccountingSettings, EntryState, FiscalPeriod, FiscalYear, Journal,
-                     JournalEntry, JournalLine, PeriodState, Tax, TaxRateChangeRequest)
+                     JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest,
+                     YearEndCloseRequest)
 
 # Tax control accounts (output/input VAT, WHT payable/receivable): per the FC review, these must only
 # be posted by tax codes (sub-ledger invoices/bills -- always allow_control=True already) or by a
@@ -181,10 +182,14 @@ def _check_intercompany_reconciled(company, as_of):
         raise BusinessError(detail + ".", "intercompany_unreconciled")
 
 
-def set_period_state(period, state, user):
+def set_period_state(period, state, user, *, force_reopen=False):
+    """`force_reopen` is only ever passed True by apply_period_reopen() below, once a
+    PeriodReopenRequest has cleared the generic approval flow -- never from a view, so a locked
+    period can still never be reopened by a single actor (item #8 / FC's Section 3 and Section 17
+    item 4 review)."""
     perms = user.permissions_for(period.company_id)
-    if period.state == PeriodState.LOCKED:
-        raise BusinessError("A locked period cannot be reopened.", "period_locked")
+    if period.state == PeriodState.LOCKED and not force_reopen:
+        raise BusinessError("A locked period cannot be reopened. Submit a reopen request instead.", "period_locked")
     need = "ledger.period.lock" if state == PeriodState.LOCKED else "ledger.period.close"
     if need not in perms:
         raise BusinessError(f"Missing permission: {need}", "forbidden")
@@ -204,6 +209,37 @@ def set_period_state(period, state, user):
     period.state = state
     period.save(update_fields=["state", "updated_at"])
     audit.record("period_state", period, {"state": [old, state]})
+    return period
+
+
+@transaction.atomic
+def request_period_reopen(period, user, *, reason=""):
+    """Open a maker-checker request to reopen a LOCKED period (item #8, FC's Section 3 and
+    Section 17 item 4 review). The maker still needs ledger.period.close; the period only
+    actually reopens once a second, CFO/CEO-level approver clears it -- see
+    apply_period_reopen() and set_period_state()'s force_reopen guard."""
+    if period.state != PeriodState.LOCKED:
+        raise BusinessError("Only a locked period can be reopened.", "not_locked")
+    if "ledger.period.close" not in user.permissions_for(period.company_id):
+        raise BusinessError("Missing permission: ledger.period.close", "forbidden")
+    req = PeriodReopenRequest.objects.create(
+        company=period.company, period=period, from_state=period.state, reason=reason, created_by=user)
+    if ensure_approved(period.company, DocumentType.PERIOD_REOPEN, req, 0, user):
+        req.state = "approved"
+        req.save(update_fields=["state"])
+    return req
+
+
+@transaction.atomic
+def apply_period_reopen(req, user):
+    """Reopen the period onto OPEN -- the only path that may ever move a LOCKED period, and only
+    once `req` has cleared approval."""
+    if req.state != "approved":
+        raise BusinessError("This reopen request must be approved before it can be applied.", "not_approved")
+    period = set_period_state(req.period, PeriodState.OPEN, user, force_reopen=True)
+    req.state = "done"
+    req.save(update_fields=["state"])
+    audit.record("apply_period_reopen", period, {"request": req.pk, "reason": req.reason})
     return period
 
 
@@ -425,6 +461,41 @@ def close_fiscal_year(fy, user) -> JournalEntry | None:
     fy.closing_entry = entry
     fy.save(update_fields=["closed", "closing_entry", "updated_at"])
     audit.record("close_year", fy, {"net_result": str(-net), "entry": entry.number if entry else None})
+    return entry
+
+
+@transaction.atomic
+def request_year_end_close(fy, user, *, reason=""):
+    """Open a maker-checker request to run the year-end close (item #8, FC's Section 17 item 4
+    review). The maker still needs ledger.year.close and the usual pre-conditions (all periods
+    closed, no drafts); the closing entry is only actually posted by apply_year_end_close() once
+    a second, CFO/CEO-level approver clears it."""
+    company = fy.company
+    if fy.closed:
+        raise BusinessError("Fiscal year already closed.", "year_closed")
+    if "ledger.year.close" not in user.permissions_for(company.pk):
+        raise BusinessError("Missing permission: ledger.year.close", "forbidden")
+    open_periods = fy.periods.filter(state=PeriodState.OPEN).count()
+    if open_periods:
+        raise BusinessError(f"{open_periods} periods are still open. Close all periods first.", "periods_open")
+    req = YearEndCloseRequest.objects.create(company=company, fiscal_year=fy, reason=reason, created_by=user)
+    if ensure_approved(company, DocumentType.YEAR_END_CLOSE, req, 0, user):
+        req.state = "approved"
+        req.save(update_fields=["state"])
+    return req
+
+
+@transaction.atomic
+def apply_year_end_close(req, user):
+    """Actually run the closing entry -- the only path that may ever close a fiscal year, and
+    only once `req` has cleared approval. Re-validates the same pre-conditions close_fiscal_year
+    always has (periods could have been reopened since the request was made)."""
+    if req.state != "approved":
+        raise BusinessError("This year-end close must be approved before it can be applied.", "not_approved")
+    entry = close_fiscal_year(req.fiscal_year, user)
+    req.state = "done"
+    req.save(update_fields=["state"])
+    audit.record("apply_year_end_close", req.fiscal_year, {"request": req.pk, "reason": req.reason})
     return entry
 
 

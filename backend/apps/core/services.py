@@ -163,3 +163,50 @@ def reject_company(company, user, reason):
     notify.send(company.submitted_by, f"Company rejected: {company.name}", body=reason, category="company",
                url=f"/company-provisioning?company={company.pk}")
     return company
+
+
+def request_company_settings_change(company, user, *, changes: dict, reason=""):
+    """Open a maker-checker request to PATCH Company settings (item #8, FC's Section 3 and
+    Section 17 item 4 review -- deliberately covers every field, not just lock_date, since
+    gating the whole settings screen through mandatory approval is strictly stricter than the
+    old lock_date-only special case). `changes` must already be the raw JSON-safe request body
+    exactly as received by CompanyViewSetCurrent.current, validated once here, and re-validated
+    again at apply time via CompanySerializer (settings can't drift between request and apply)."""
+    from apps.approvals.models import DocumentType
+    from apps.approvals.services import ensure_approved
+
+    from .models import CompanySettingsChangeRequest
+    from .serializers import CompanySerializer
+
+    if not changes:
+        raise BusinessError("No changes submitted.", "no_changes")
+    if "core.company.manage" not in user.permissions_for(company.pk):
+        raise BusinessError("Missing permission: core.company.manage", "forbidden")
+    s = CompanySerializer(company, data=changes, partial=True)
+    s.is_valid(raise_exception=True)
+    req = CompanySettingsChangeRequest.objects.create(
+        company=company, changes=changes, reason=reason, created_by=user)
+    audit.record("company_settings_change_requested", req, {"changes": changes}, company_id=company.pk)
+    if ensure_approved(company, DocumentType.COMPANY_SETTINGS_CHANGE, req, 0, user):
+        req.state = "approved"
+        req.save(update_fields=["state"])
+    return req
+
+
+def apply_company_settings_change(req, user):
+    """Apply a CompanySettingsChangeRequest once it has cleared approval. Kept separate from the
+    approval decision itself (which always goes through the generic ApprovalRequestViewSet.approve/
+    reject) so any qualifying user can click Apply, not just the maker or the approver."""
+    from .serializers import CompanySerializer
+
+    if req.state != "approved":
+        raise BusinessError("This settings change must be approved before it can be applied.", "not_approved")
+    company = req.company
+    s = CompanySerializer(company, data=req.changes, partial=True)
+    s.is_valid(raise_exception=True)
+    s.save()
+    req.state = "done"
+    req.save(update_fields=["state"])
+    audit.record("company_settings_change_applied", company, {"request": req.pk, "changes": req.changes},
+                 company_id=company.pk)
+    return company

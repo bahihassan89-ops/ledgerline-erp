@@ -238,6 +238,14 @@ def setup(company, vat, year, egypt=None):
         # ledger.tax.manage) -- only *changing* these specific settings is gated here.
         ("Tax rate change → CFO", "tax_rate_change", 0, [5]),
         ("ETA settings change → CFO", "eta_settings_change", 0, [5]),
+        # Item #8 (FC's Section 3 and Section 17 item 4 review): reopening a locked period,
+        # changing company settings, and running year-end close are likewise compliance-sensitive
+        # rather than size-of-transaction risks, so these always match (min_amount=0) and require
+        # CFO (level 5) -- see apps.approvals.migrations.0017 for the equivalent backfill applied
+        # to every company that already existed before this item shipped.
+        ("Reopen a locked period → CFO", "period_reopen", 0, [5]),
+        ("Company settings change → CFO", "company_settings_change", 0, [5]),
+        ("Year-end close → CFO", "year_end_close", 0, [5]),
     ]:
         ApprovalRule.objects.create(company=company, name=name, document_type=dtype, min_amount=amount * k,
                                     approver_levels=levels)
