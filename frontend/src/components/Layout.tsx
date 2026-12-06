@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { post } from '../lib/api'
+import { get, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import NotificationBell from './Notifications'
 import { Field, Modal, useAction } from './ui'
@@ -100,6 +100,23 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id)
   }, [me, loc.pathname, current?.label])
 
+  // Item #13 -- Approvals pending-count badge on the nav item, so a decision-maker sees there's
+  // work waiting without having to open the page. ?mine=1 already restricts to pending requests
+  // this user can decide now (right level, not their own); page_size=1 keeps the payload tiny --
+  // we only need DRF's `count`, not the row itself. Only polled when the user can even see the
+  // Approvals nav item, matching its own `perm` gate; no need to reset the count back to 0 when
+  // that stops being true, since the nav item (and so this badge) is already hidden by the same
+  // `visible` permission filter below.
+  const [pendingApprovals, setPendingApprovals] = useState(0)
+  const canSeeApprovals = can('approvals.request.view')
+  useEffect(() => {
+    if (!me || !canSeeApprovals) return
+    const poll = () => { get<{ count: number }>('/approval-requests/', { mine: 1, page_size: 1 }).then((d) => setPendingApprovals(d.count)).catch(() => {}) }
+    poll()
+    const id = window.setInterval(poll, 20_000)
+    return () => window.clearInterval(id)
+  }, [me, canSeeApprovals])
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -116,7 +133,8 @@ export default function Layout({ children }: { children: ReactNode }) {
             const visible = items.filter((i) => (i.perm ? can(i.perm) : true) && (i.globalPerm ? canGlobal(i.globalPerm) : true))
             if (!visible.length) return null
             return <div key={group}><div className="nav-group">{group}</div>
-              {visible.map((i) => <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{i.label}</NavLink>)}
+              {visible.map((i) => <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{i.label}
+                {i.to === '/approvals' && pendingApprovals > 0 && <span className="nav-badge">{pendingApprovals > 99 ? '99+' : pendingApprovals}</span>}</NavLink>)}
             </div>
           })}
         </nav>
