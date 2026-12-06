@@ -14,7 +14,7 @@ from apps.core.exceptions import BusinessError
 from apps.core.models import AuditLog, ExchangeRate
 from apps.inventory import services as stock
 from apps.inventory.models import LandedCost, MoveType, Product, ProductValuation
-from apps.ledger import reports
+from apps.ledger import checklist, reports
 from apps.ledger import services as gl
 from apps.ledger.models import FiscalYear, JournalEntry
 from apps.manufacturing import services as mrp
@@ -521,6 +521,28 @@ def test_budget_vs_actual(eg):
     r = budget_vs_actual(b, eg.d(1, 1), eg.d(1, 31))
     row = next(x for x in r["rows"] if x["code"] == "520201")
     assert D(row["budget"]) == D(10000) and D(row["actual"]) == D(12000) and row["favourable"] is False
+
+
+def test_reports_catalogue_works_without_any_budget(eg):
+    """Item #20 -- FC review (Section 16, Reports catalogue): "Most of our companies do not have a
+    complete budget, so reporting must not depend on budgets." The `eg` fixture never creates a
+    Budget (only the demo-seed company does -- see seed_demo_eg.py), so every other test in this
+    file already exercises this incidentally; this one makes the guarantee explicit so a future
+    change that quietly couples some report to Budget data fails loudly here instead."""
+    assert not Budget.objects.filter(company=eg.c).exists()
+    period = FiscalYear.objects.get(company=eg.c).periods.first()
+    reports.trial_balance(eg.c, eg.d(1, 1), eg.d(12, 31))
+    reports.balance_sheet(eg.c, eg.d(12, 31))
+    reports.income_statement(eg.c, eg.d(1, 1), eg.d(12, 31))
+    reports.cash_flow(eg.c, eg.d(1, 1), eg.d(12, 31))
+    reports.liquidity_view(eg.c, eg.d(12, 31))
+    reports.petty_cash_register(eg.c, eg.d(12, 31))
+    billing.vat_return(eg.c, eg.d(1, 1), eg.d(1, 31))
+    billing.withholding_report(eg.c, eg.d(1, 1), eg.d(12, 31), "purchase")
+    billing.subledger_reconciliation(eg.c, eg.d(12, 31))
+    billing.ecl_aged_receivables(eg.c, eg.d(12, 31))
+    stock.valuation_report(eg.c)
+    checklist.run(eg.c, period)
 
 
 def test_recurring_with_auto_reversal(eg):
