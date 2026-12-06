@@ -349,6 +349,29 @@ def test_approval_workflow_and_segregation_of_duties(env):
     assert po.state == "confirmed" and po.number.startswith("PO/")
 
 
+def test_awaiting_posting_flag_clears_once_resumed(env):
+    # Item #10: decide() only raises doc.state to "approved" -- it never re-runs the
+    # Post/Confirm step ensure_approved() interrupted. Until someone repeats that action, the
+    # document has no GL/stock impact; awaiting_posting() must surface it, and must stop once
+    # the resumed action actually completes it.
+    po = _po(env, qty=100, price=600)  # 69,000 incl. VAT → rule "PO above 50k → Controller"
+    po = purchasing.confirm(po, env.accountant)
+    req = ApprovalRequest.objects.get(document_id=po.pk, document_type="purchase_order")
+    approvals.decide(req, env.controller, True)
+    po.refresh_from_db()
+    assert po.state == "approved"
+
+    label = f"RFQ #{po.pk}"  # PurchaseOrder.__str__ before confirm() assigns a real number
+    stuck = approvals.awaiting_posting(env.c)
+    [entry] = [s for s in stuck if s["label"] == label]
+    assert entry["route"] == "/purchase-orders"
+
+    po = purchasing.confirm(po, env.accountant)
+    assert po.state == "confirmed" and po.number.startswith("PO/")
+    stuck_after = approvals.awaiting_posting(env.c)
+    assert not any(s["label"] == label for s in stuck_after)
+
+
 def test_approval_limit(env):
     from apps.approvals.models import ApprovalRule
     ApprovalRule.objects.create(company=env.c, name="all bills", document_type="vendor_bill", min_amount=0,

@@ -27,6 +27,45 @@ DOC_MODELS = {
 }
 
 
+def awaiting_posting(company):
+    """Item #10 -- a document whose approval chain fully cleared (decide() raised it to state
+    'approved') is NOT automatically posted/confirmed: ensure_approved() only unblocks the same
+    action that was interrupted, it doesn't re-run it. Someone has to open the document again and
+    repeat Post/Confirm, or it sits financially inert -- no GL impact, no stock impact -- with
+    nothing on screen saying so. This surfaces every such document across every module so none can
+    be silently forgotten.
+
+    Deliberately excludes the "request" document types (period reopen, company settings change,
+    year-end close, tax-rate/ETA-settings change, partner bank change, closed-period posting):
+    those are low-volume governance actions already shown with their own dedicated next-step
+    button on their home screen (see Periods()/CompanyTab() in Admin.tsx), and
+    closed_period_posting specifically consumes itself on the next posting attempt with nothing
+    left for anyone to click -- flagging it here would be noise, not signal."""
+    out = []
+
+    def add(qs, route):
+        for doc in qs.order_by("-id")[:200]:
+            out.append({"label": str(doc)[:120], "route": route})
+
+    add(django_apps.get_model("sales.SalesOrder").objects.filter(company=company, state="approved"),
+        "/sales-orders")
+    add(django_apps.get_model("purchasing.PurchaseOrder").objects.filter(company=company, state="approved"),
+        "/purchase-orders")
+    for doc in (django_apps.get_model("billing.Invoice").objects.filter(company=company, state="approved")
+                .order_by("-id")[:200]):
+        out.append({"label": str(doc)[:120], "route": "/invoices" if doc.is_customer else "/bills"})
+    for doc in (django_apps.get_model("billing.Payment").objects.filter(company=company, state="approved")
+                .order_by("-id")[:200]):
+        out.append({"label": str(doc)[:120], "route": "/receipts" if doc.direction == "inbound" else "/vendor-payments"})
+    add(django_apps.get_model("inventory.InventoryCount").objects.filter(company=company, state="approved"), None)
+    # is_manual is a Python property (not self.source_type), not a DB field -- filter on the
+    # underlying column instead. A non-manual entry can never reach state "approved" through this
+    # path anyway (see JournalEntryViewSet.post), so this is belt-and-suspenders, not load-bearing.
+    add(django_apps.get_model("ledger.JournalEntry").objects.filter(company=company, state="approved",
+                                                                     source_type=""), "/journal-entries")
+    return out
+
+
 def find_rule(company, doc_type, amount):
     return (ApprovalRule.objects.filter(company=company, document_type=doc_type, active=True, min_amount__lte=amount)
             .order_by("-min_amount").first())

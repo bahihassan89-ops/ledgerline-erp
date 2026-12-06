@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AccountSelect, CurrencySelect, JournalSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, Tabs, useAction } from '../components/ui'
 import { get, patch, post } from '../lib/api'
@@ -11,6 +12,10 @@ import { EntryById } from './JournalEntries'
 export function Approvals() {
   const [tab, setTab] = useState('mine')
   const { data, error, reload } = useFetch<any>('/approval-requests/', tab === 'mine' ? { mine: 1 } : tab === 'pending' ? { state: 'pending' } : {})
+  // Item #10: an approval clearing only unblocks the original Post/Confirm action -- it doesn't
+  // re-run it. Without this, a fully-approved document can sit with no GL/stock impact forever
+  // if nobody remembers to go open it again. See approvals.services.awaiting_posting.
+  const { data: stuck } = useFetch<any[]>('/approval-requests/awaiting_posting/')
   const [cur, setCur] = useState<any>(null)
   const { run } = useAction()
   const decide = async (approve: boolean) => {
@@ -22,6 +27,11 @@ export function Approvals() {
     <>
       <PageHead title="Approvals" sub="Documents above an approval threshold. You cannot approve what you prepared, and only within your level and limit." />
       {error && <div className="alert bad">{error}</div>}
+      {!!stuck?.length && <div className="card">
+        <h3>Approved — awaiting posting</h3>
+        <p className="muted">These cleared approval but still need Post/Confirm run again to take effect — they have no GL or stock impact yet.</p>
+        <ul>{stuck.map((s, i) => <li key={i}>{s.label}{s.route && <> — <Link to={s.route}>open</Link></>}</li>)}</ul>
+      </div>}
       <Tabs tabs={[['mine', 'Waiting for me'], ['pending', 'All pending'], ['all', 'History']]} value={tab} onChange={setTab} />
       <div className="card"><DataTable rows={data?.results} onRow={setCur} empty="Nothing waiting." cols={[
         { key: 'created_at', title: 'Requested', render: (r) => fmtDate(r.created_at.slice(0, 10)) }, { key: 'document_type', title: 'Document', render: (r) => label(r.document_type) },

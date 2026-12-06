@@ -38,7 +38,7 @@ class ApprovalRequestViewSet(CompanyReadOnlyViewSet):
     queryset = ApprovalRequest.objects.select_related("requested_by", "rule").prefetch_related("decisions__user")
     serializer_class = ApprovalRequestSerializer
     perms = {"list": "approvals.request.view", "approve": "approvals.request.decide",
-             "reject": "approvals.request.decide"}
+             "reject": "approvals.request.decide", "awaiting_posting": "approvals.request.view"}
     http_method_names = ["get", "post", "head", "options"]
     filterset_fields = ["state", "document_type"]
 
@@ -62,3 +62,8 @@ class ApprovalRequestViewSet(CompanyReadOnlyViewSet):
     def reject(self, request, pk=None):
         r = services.decide(self.get_object(), request.user, False, request.data.get("comment", ""))
         return Response(self.get_serializer(r).data)
+
+    @action(detail=False, methods=["get"])
+    def awaiting_posting(self, request):
+        """Item #10 -- see services.awaiting_posting."""
+        return Response(services.awaiting_posting(self.company))
