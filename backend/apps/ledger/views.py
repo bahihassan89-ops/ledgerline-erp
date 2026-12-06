@@ -18,10 +18,11 @@ from apps.core.models import Branch
 from apps.iam.access import ErpPermission, GlobalPermission, has_perm, require, require_global, resolve_company
 
 from . import reports, services
-from .models import (Account, EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine,
-                     PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest, YearEndCloseRequest)
-from .serializers import (AccountingSettingsSerializer, AccountSerializer, FiscalPeriodSerializer,
-                          FiscalYearSerializer, JournalEntrySerializer, JournalSerializer,
+from .models import (Account, ClosedPeriodPostingRequest, EntryState, FiscalPeriod, FiscalYear, Journal,
+                     JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest,
+                     YearEndCloseRequest)
+from .serializers import (AccountingSettingsSerializer, AccountSerializer, ClosedPeriodPostingRequestSerializer,
+                          FiscalPeriodSerializer, FiscalYearSerializer, JournalEntrySerializer, JournalSerializer,
                           PeriodReopenRequestSerializer, TaxRateChangeRequestSerializer, TaxSerializer,
                           YearEndCloseRequestSerializer)
 
@@ -148,7 +149,8 @@ class FiscalPeriodViewSet(CompanyReadOnlyViewSet):
     queryset = FiscalPeriod.objects.all()
     serializer_class = FiscalPeriodSerializer
     perms = {"list": "ledger.entry.view", "set_state": ["ledger.period.close", "ledger.period.lock"],
-             "request_reopen": "ledger.period.close", "apply_reopen": "ledger.period.close"}
+             "request_reopen": "ledger.period.close", "apply_reopen": "ledger.period.close",
+             "request_closed_posting": "ledger.period.post_closed"}
     http_method_names = ["get", "post", "head", "options"]
     filterset_fields = ["fiscal_year", "state"]
     pagination_class = None
@@ -176,6 +178,17 @@ class FiscalPeriodViewSet(CompanyReadOnlyViewSet):
         req = get_object_or_404(PeriodReopenRequest, pk=request.data.get("request"), company=self.company)
         p = services.apply_period_reopen(req, request.user)
         return Response(FiscalPeriodSerializer(p).data)
+
+    @action(detail=True, methods=["post"], url_path="request-closed-posting")
+    def request_closed_posting(self, request, pk=None):
+        # Item #9 (FC's Section 17 item 4 review continued): posting into a CLOSED period now
+        # always requires a second, CFO/CEO-level approval with a recorded reason -- see
+        # services.request_closed_period_posting / check_posting_date, which consumes the approved
+        # request the moment something actually posts into this period.
+        req = services.request_closed_period_posting(self.get_object(), request.user,
+                                                      reason=request.data.get("reason", ""))
+        return Response({"pending_approval": req.state not in ("approved", "done"),
+                         "request": ClosedPeriodPostingRequestSerializer(req).data}, status=202)
 
 
 class JournalEntryViewSet(CompanyViewSet):

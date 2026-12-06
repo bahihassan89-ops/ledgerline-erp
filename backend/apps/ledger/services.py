@@ -20,9 +20,9 @@ from apps.core.exceptions import BusinessError
 from apps.core.models import Branch, ExchangeRate, Sequence
 from apps.core.money import ZERO, D, round_to
 
-from .models import (PL_CLASSES, Account, AccountingSettings, EntryState, FiscalPeriod, FiscalYear, Journal,
-                     JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest,
-                     YearEndCloseRequest)
+from .models import (PL_CLASSES, Account, AccountingSettings, ClosedPeriodPostingRequest, EntryState, FiscalPeriod,
+                     FiscalYear, Journal, JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax,
+                     TaxRateChangeRequest, YearEndCloseRequest)
 
 # Tax control accounts (output/input VAT, WHT payable/receivable): per the FC review, these must only
 # be posted by tax codes (sub-ledger invoices/bills -- always allow_control=True already) or by a
@@ -130,6 +130,22 @@ def check_posting_date(company, on_date, user, *, closing=False) -> FiscalPeriod
         if "ledger.period.post_closed" not in user.permissions_for(company.pk):
             raise BusinessError(f"Period {period.name} is closed. Only authorised users may post into it.",
                                 "period_closed")
+        # Item #9 (FC's Section 17 item 4 review continued): holding ledger.period.post_closed is
+        # no longer enough by itself -- a second, CFO/CEO-level approver must also have cleared a
+        # ClosedPeriodPostingRequest for this period first (see request_closed_period_posting).
+        # Each approved request authorises exactly one posting; it's consumed here.
+        override = (ClosedPeriodPostingRequest.objects.select_for_update()
+                   .filter(company=company, period=period, state="approved").order_by("created_at").first())
+        if not override:
+            raise BusinessError(
+                f"Period {period.name} is closed. Submit a posting-override request with a reason first -- "
+                "it needs a second, CFO/CEO-level approval before anything can post into it.",
+                "period_closed_needs_approval")
+        override.state = "done"
+        override.consumed_by = user
+        override.consumed_at = timezone.now()
+        override.save(update_fields=["state", "consumed_by", "consumed_at"])
+        audit.record("consume_closed_period_posting", override, {"period": period.pk}, company_id=company.pk)
     # Item #36 -- future-dated document control, opt-in per company (default "allow" leaves prior
     # behaviour untouched). Checked after the existing lock/period rules so those take precedence.
     settings = getattr(company, "accounting", None)
@@ -241,6 +257,25 @@ def apply_period_reopen(req, user):
     req.save(update_fields=["state"])
     audit.record("apply_period_reopen", period, {"request": req.pk, "reason": req.reason})
     return period
+
+
+@transaction.atomic
+def request_closed_period_posting(period, user, *, reason=""):
+    """Maker step for item #9 (FC's Section 17 item 4 review continued): posting into a CLOSED
+    period, which ledger.period.post_closed alone used to authorise outright, now also needs a
+    second, CFO/CEO-level approval with a recorded reason -- see check_posting_date(), which
+    consumes the approved request the moment something actually posts into `period`."""
+    if period.state != PeriodState.CLOSED:
+        raise BusinessError("Only a closed (not open or locked) period needs a posting-override request.",
+                            "not_closed")
+    if "ledger.period.post_closed" not in user.permissions_for(period.company_id):
+        raise BusinessError("Missing permission: ledger.period.post_closed", "forbidden")
+    req = ClosedPeriodPostingRequest.objects.create(company=period.company, period=period, reason=reason,
+                                                     created_by=user)
+    if ensure_approved(period.company, DocumentType.CLOSED_PERIOD_POSTING, req, 0, user):
+        req.state = "approved"
+        req.save(update_fields=["state"])
+    return req
 
 
 # --------------------------------------------------------------------------- entries

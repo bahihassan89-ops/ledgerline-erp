@@ -2,8 +2,8 @@ from rest_framework import serializers
 
 from apps.core.serializers_base import CompanyScopedSerializer
 
-from .models import (Account, AccountingSettings, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine,
-                     PeriodReopenRequest, Tax, TaxRateChangeRequest, YearEndCloseRequest)
+from .models import (Account, AccountingSettings, ClosedPeriodPostingRequest, FiscalPeriod, FiscalYear, Journal,
+                     JournalEntry, JournalLine, PeriodReopenRequest, Tax, TaxRateChangeRequest, YearEndCloseRequest)
 
 
 class AccountSerializer(CompanyScopedSerializer):
@@ -134,6 +134,20 @@ class YearEndCloseRequestSerializer(CompanyScopedSerializer):
         model = YearEndCloseRequest
         fields = ["id", "fiscal_year", "fiscal_year_name", "reason", "state", "created_at", "created_by"]
         read_only_fields = ["id", "state", "created_at", "created_by"]
+
+
+class ClosedPeriodPostingRequestSerializer(CompanyScopedSerializer):
+    """Read/write for the closed-period-posting maker-checker workflow (item #9). Creation goes
+    through request_closed_period_posting() (see FiscalPeriodViewSet.request_closed_posting),
+    never a bare .save() -- ensure_approved() always runs. Once approved, check_posting_date()
+    consumes it (state -> "done") the moment something actually posts into `period`."""
+    period_name = serializers.CharField(source="period.name", read_only=True)
+
+    class Meta:
+        model = ClosedPeriodPostingRequest
+        fields = ["id", "period", "period_name", "reason", "state", "consumed_by", "consumed_at", "created_at",
+                  "created_by"]
+        read_only_fields = ["id", "state", "consumed_by", "consumed_at", "created_at", "created_by"]
 
 
 class AccountingSettingsSerializer(CompanyScopedSerializer):

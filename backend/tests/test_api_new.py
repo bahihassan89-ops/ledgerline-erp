@@ -342,3 +342,56 @@ def test_year_end_close_request_flow_via_api(eg):
     assert r.status_code == 200 and r.data["closed"], r.content[:300]
     fy.refresh_from_db()
     assert fy.closed
+
+
+def test_closed_period_posting_request_flow_via_api(eg):
+    # Item #9 (FC's Section 17 item 4 review continued): ledger.period.post_closed alone no
+    # longer lets a Controller post into a CLOSED period -- a reason must be recorded and a
+    # second, CFO/CEO-level approver must clear a request first, and each approved request is
+    # consumed by exactly one posting.
+    from apps.approvals.models import ApprovalRequest
+    from apps.ledger import services as gl
+    from apps.ledger.models import FiscalPeriod, PeriodState
+
+    controller = make_user(eg.c, "eg_ctrl4", "Financial Controller")
+    period = FiscalPeriod.objects.filter(company=eg.c).order_by("start_date").first()
+    gl.set_period_state(period, PeriodState.CLOSED, controller)
+
+    ctrl_cl = client(eg, controller)
+    cfo_cl = client(eg, eg.cfo)
+
+    def draft_entry():
+        return gl.create_entry(eg.c, eg.J["GEN"], period.start_date, [
+            gl.LineSpec(account=eg.A["520201"], debit="10"), gl.LineSpec(account=eg.A["110110"], credit="10"),
+        ], user=controller)
+
+    # Holding the permission alone is no longer enough.
+    e = draft_entry()
+    r = ctrl_cl.post(f"/api/journal-entries/{e.pk}/post/")
+    assert r.status_code == 422 and "posting-override request" in r.content.decode(), r.content[:300]
+
+    r = ctrl_cl.post(f"/api/fiscal-periods/{period.pk}/request-closed-posting/",
+                     {"reason": "late vendor bill"}, format="json")
+    assert r.status_code == 202, r.content[:300]
+    req_id = r.data["request"]["id"]
+    assert r.data["request"]["state"] == "to_approve"
+
+    from apps.ledger.models import ClosedPeriodPostingRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="closed_period_posting").pk
+    # The controller who made the request cannot decide it themselves.
+    r = ctrl_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 422 and "Segregation" in r.content.decode(), r.content[:300]
+
+    r = cfo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 200, r.content[:300]
+    assert ClosedPeriodPostingRequest.objects.get(pk=req_id).state == "approved"
+
+    r = ctrl_cl.post(f"/api/journal-entries/{e.pk}/post/")
+    assert r.status_code == 200, r.content[:300]
+    req = ClosedPeriodPostingRequest.objects.get(pk=req_id)
+    assert req.state == "done" and req.consumed_by_id == controller.pk  # consumed
+
+    # A second posting into the same closed period needs its own fresh approval.
+    e2 = draft_entry()
+    r = ctrl_cl.post(f"/api/journal-entries/{e2.pk}/post/")
+    assert r.status_code == 422 and "posting-override request" in r.content.decode(), r.content[:300]

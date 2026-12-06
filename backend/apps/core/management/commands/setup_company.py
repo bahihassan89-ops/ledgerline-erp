@@ -246,6 +246,10 @@ def setup(company, vat, year, egypt=None):
         ("Reopen a locked period → CFO", "period_reopen", 0, [5]),
         ("Company settings change → CFO", "company_settings_change", 0, [5]),
         ("Year-end close → CFO", "year_end_close", 0, [5]),
+        # Item #9 (FC's Section 17 item 4 review continued): posting into a CLOSED period is the
+        # same kind of compliance-sensitive, always-matches gate -- see check_posting_date, which
+        # consumes the approved request the moment something actually posts into that period.
+        ("Post into a closed period → CFO", "closed_period_posting", 0, [5]),
     ]:
         ApprovalRule.objects.create(company=company, name=name, document_type=dtype, min_amount=amount * k,
                                     approver_levels=levels)

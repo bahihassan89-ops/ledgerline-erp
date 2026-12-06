@@ -23,6 +23,7 @@ DOC_MODELS = {
     DocumentType.PERIOD_REOPEN: "ledger.PeriodReopenRequest",
     DocumentType.COMPANY_SETTINGS_CHANGE: "core.CompanySettingsChangeRequest",
     DocumentType.YEAR_END_CLOSE: "ledger.YearEndCloseRequest",
+    DocumentType.CLOSED_PERIOD_POSTING: "ledger.ClosedPeriodPostingRequest",
 }
 
 

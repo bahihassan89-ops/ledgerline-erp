@@ -53,11 +53,31 @@ def test_closed_and_locked_periods(env):
     gl.set_period_state(FiscalPeriod.objects.get(company=env.c, start_date=env.d(1, 1)), PeriodState.CLOSED,
                         env.controller)
     gl.set_period_state(p, PeriodState.CLOSED, env.controller)
-    with pytest.raises(BusinessError, match="closed"):
+    with pytest.raises(BusinessError, match="Only authorised users"):
         gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(2, 10)), env.accountant)
-    # Controller holds "post into closed period"
-    gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(2, 10)), env.controller)
     JournalEntry.objects.filter(state="draft").delete()  # the refused draft
+    # Item #9 (FC's Section 17 item 4 review continued): the controller holds
+    # ledger.period.post_closed, but that alone is no longer enough -- a second, CFO/CEO-level
+    # approval with a recorded reason is required before anything can post into a closed period.
+    with pytest.raises(BusinessError, match="Submit a posting-override request"):
+        gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(2, 10)), env.controller)
+    JournalEntry.objects.filter(state="draft").delete()
+    from apps.approvals.models import ApprovalRequest
+    from apps.approvals.services import decide
+
+    req = gl.request_closed_period_posting(p, env.controller, reason="late vendor bill")
+    assert req.state == "to_approve"
+    approval = ApprovalRequest.objects.get(document_id=req.pk, document_type="closed_period_posting")
+    decide(approval, env.cfo, True)
+    req.refresh_from_db()
+    assert req.state == "approved"
+    e = gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(2, 10)), env.controller)
+    assert e.state == "posted"
+    req.refresh_from_db()
+    assert req.state == "done"  # consumed -- posting again needs a fresh approved request
+    with pytest.raises(BusinessError, match="Submit a posting-override request"):
+        gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(2, 10)), env.controller)
+    JournalEntry.objects.filter(state="draft").delete()
     with pytest.raises(BusinessError):  # controller cannot lock
         gl.set_period_state(p, PeriodState.LOCKED, env.controller)
     gl.set_period_state(p, PeriodState.LOCKED, env.cfo)

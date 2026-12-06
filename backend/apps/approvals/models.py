@@ -24,6 +24,7 @@ class DocumentType(models.TextChoices):
     PERIOD_REOPEN = "period_reopen", "Reopen a locked period"
     COMPANY_SETTINGS_CHANGE = "company_settings_change", "Company settings change"
     YEAR_END_CLOSE = "year_end_close", "Year-end close"
+    CLOSED_PERIOD_POSTING = "closed_period_posting", "Post into a closed period"
 
 
 @audited

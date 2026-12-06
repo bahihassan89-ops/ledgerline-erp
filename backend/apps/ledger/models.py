@@ -336,6 +336,29 @@ class YearEndCloseRequest(CompanyScoped):
         return f"Year-end close for {self.fiscal_year.name}"
 
 
+@audited
+class ClosedPeriodPostingRequest(CompanyScoped):
+    """The maker-checker 'document' for posting into a CLOSED (not locked) fiscal period (item #9
+    / FC's Section 17 item 4 review continued): holding ledger.period.post_closed alone no longer
+    lets a single actor post into a closed period -- a reason must be recorded and a second,
+    CFO/CEO-level approver must clear this request first. Once approved, it authorises exactly one
+    subsequent posting into `period`: apps.ledger.services.check_posting_date() consumes it
+    (state -> "done") the moment a document actually posts, so each closed-period posting needs
+    its own approved request. See apps.ledger.services.request_closed_period_posting."""
+    period = models.ForeignKey(FiscalPeriod, on_delete=models.PROTECT, related_name="closed_posting_requests")
+    reason = models.TextField(blank=True)
+    state = models.CharField(max_length=10, default="draft")
+    consumed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name="+")
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Post into closed period {self.period.name}"
+
+
 class AccountingSettings(models.Model):
     """Default accounts the sub-ledgers post to."""
     company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name="accounting")

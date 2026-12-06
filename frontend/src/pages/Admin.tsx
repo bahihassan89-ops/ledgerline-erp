@@ -64,6 +64,14 @@ export function Periods() {
     const reason = window.prompt(`Reason for reopening ${p.name} (recorded for audit):`) ?? ''
     if (await run(() => post(`/fiscal-periods/${p.id}/request-reopen/`, { reason }), 'Reopen requested — pending approval')) reload()
   }
+  // Item #9 (FC's Section 17 item 4 review continued): holding ledger.period.post_closed is no
+  // longer enough on its own to post into a CLOSED period -- a second, CFO/CEO-level approval
+  // with a recorded reason is required first. This only opens the request; once a second approver
+  // clears it via the Approvals page, the next document posted into this period consumes it.
+  const requestClosedPosting = async (p: any) => {
+    const reason = window.prompt(`Reason for posting into ${p.name} while it's closed (recorded for audit):`) ?? ''
+    if (await run(() => post(`/fiscal-periods/${p.id}/request-closed-posting/`, { reason }), 'Posting-override requested — pending approval')) reload()
+  }
   return (
     <>
       <PageHead title="Fiscal Years & Periods" sub="Open → Closed (only privileged users may post) → Locked (nobody may post, permanent)." actions={can('ledger.period.manage') && <button className="primary" onClick={openYear}>+ Open fiscal year</button>} />
@@ -78,6 +86,7 @@ export function Periods() {
             { key: 'a', title: '', render: (p) => <div className="row" style={{ justifyContent: 'flex-end' }}>
               {p.state === 'open' && can('ledger.period.close') && <button className="sm" onClick={() => setState(p, 'closed')}>Close</button>}
               {p.state === 'closed' && can('ledger.period.close') && <button className="sm" onClick={() => setState(p, 'open')}>Reopen</button>}
+              {p.state === 'closed' && can('ledger.period.post_closed') && <button className="sm" onClick={() => requestClosedPosting(p)}>Request posting override</button>}
               {p.state === 'locked' && can('ledger.period.close') && <button className="sm" onClick={() => requestReopen(p)}>Request reopen</button>}
               {p.state !== 'locked' && can('ledger.period.lock') && <button className="sm danger" onClick={() => setState(p, 'locked')}>Lock</button>}</div> }]} />
         </div>))}</div>
