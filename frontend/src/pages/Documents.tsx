@@ -131,7 +131,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
         {d?.state === 'posted' && can(`${cfg.p}.cancel`) && !d.move_type.endsWith('refund') && <button onClick={() => setRefund(true)}>Create {cfg.types[1][1].toLowerCase()}</button>}
         {kind === 'invoices' && d?.state === 'posted' && d.move_type === 'out_invoice' && can(`${cfg.p}.create`) && <button onClick={() => act('debit-note', 'Debit note draft created', { reason: window.prompt('Reason for the debit note?') || '' })}>Debit note</button>}
         {d && d.state !== 'cancelled' && can(`${cfg.p}.cancel`) && (d.state !== 'posted' || num(d.amount_residual) === num(d.amount_total)) && <button className="danger" onClick={() => { const r = window.prompt('Reason for cancelling (audit trail):'); if (r) act('cancel', 'Cancelled', { reason: r }) }}>Cancel</button>}
-        {d?.state === 'posted' && num(d.amount_residual) > 0 && can('billing.payment.post') && <button onClick={() => setPay(true)}>Register payment</button>}
+        {d?.state === 'posted' && num(d.amount_residual) > 0 && can('billing.payment.post') && <button onClick={() => setPay(true)}>{isRefund ? 'Issue refund' : 'Register payment'}</button>}
         {editable && can(`${cfg.p}.create`) && <button disabled={busy} onClick={save}>Save draft</button>}
         {(editable || d?.state === 'approved') && can(`${cfg.p}.post`) && <button className="primary" disabled={busy || !lines.length || lines.some((l) => !l.tax)} onClick={doPost} title={lines.some((l) => !l.tax) ? 'Every line needs a VAT code -- use the zero-rated/exempt code if none applies.' : undefined}>Post</button>}
       </>}>
@@ -218,15 +218,16 @@ function RefundDialog({ base, doc, label, onClose, onDone }: any) {
 }
 
 function RegisterPayment({ base, doc, onClose, onDone }: any) {
+  const isRefund = doc.move_type.endsWith('refund')
   const [f, setF] = useState({ journal: null as number | null, amount: String(num(doc.amount_residual)), date: today(), reference: '' })
   const { run, busy } = useAction()
-  const go = async () => { const r = await run(() => post(`${base}${doc.id}/register-payment/`, f), 'Payment posted and applied'); if (r) onDone(r.invoice) }
+  const go = async () => { const r = await run(() => post(`${base}${doc.id}/register-payment/`, f), isRefund ? 'Refund posted and applied' : 'Payment posted and applied'); if (r) onDone(r.invoice) }
   return (
-    <Modal title={`Register payment — ${doc.number}`} onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !f.journal} onClick={go}>Post payment</button></>}>
+    <Modal title={`${isRefund ? 'Issue refund' : 'Register payment'} — ${doc.number}`} onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !f.journal} onClick={go}>{isRefund ? 'Issue refund' : 'Post payment'}</button></>}>
       <Field label="Bank / cash journal"><JournalSelect types={['bank', 'cash']} value={f.journal} onChange={(v) => setF({ ...f, journal: v })} /></Field>
       <div className="grid form">
         <Field label={`Amount (${doc.currency})`}><input className="num" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
-        <Field label="Payment date"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        <Field label={isRefund ? 'Refund date' : 'Payment date'}><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
       </div>
       <Field label="Bank reference / cheque no."><input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
       <div className="muted">Foreign-currency differences are posted automatically to realised FX gain/loss.</div>

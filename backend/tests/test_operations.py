@@ -222,6 +222,43 @@ def test_unapplied_credit_note_shown_as_unallocated_not_aged(env):
     assert D(ag["totals"]["unallocated"]) == D(100)
 
 
+def test_outbound_refund_against_unapplied_credit_note(env):
+    # Item #14 -- a customer credit note that will never be applied against a future invoice (the
+    # customer asked to be paid back in cash instead) has to be settled by actually paying cash
+    # out. post_payment used to reject any outbound payment to a partner without the vendor flag;
+    # env.customer here carries no such flag.
+    assert env.customer.is_customer and not env.customer.is_vendor
+    cn = Invoice.objects.create(company=env.c, move_type="out_refund", partner=env.customer, date=env.d(6, 1),
+                                currency_id="USD", reference="CN-REFUND")
+    InvoiceLine.objects.create(invoice=cn, description="Goodwill credit", account=env.A["410101"], quantity=1,
+                               unit_price=100, tax=env.vat0_s)
+    cn = billing.post_invoice(cn, env.accountant)
+    assert cn.amount_residual == D(100)
+
+    pay = Payment.objects.create(company=env.c, direction="outbound", partner=env.customer, journal=env.J["BNK"],
+                                 date=env.d(6, 10), amount=D(100), currency_id="USD")
+    pay = billing.post_payment(pay, env.accountant, [(cn, D(100))])
+    assert pay.state == "posted"
+    cn.refresh_from_db()
+    assert cn.amount_residual == D(0) and cn.payment_state == "paid"
+
+    # Settles against the same receivable control account the credit note itself credited -- not
+    # the payable account an ordinary outbound vendor payment would use.
+    tb = {r["code"]: D(r["closing"]) for r in reports.trial_balance(env.c, env.d(1, 1), env.d(12, 31))["rows"]}
+    assert tb["110201"] == D(0)
+    assert billing.subledger_reconciliation(env.c, env.d(12, 31))["receivable"]["reconciled"]
+
+
+def test_outbound_payment_to_non_vendor_customer_rejected_without_credit_note(env):
+    # The relaxed guard is scoped tightly: an outbound payment to a non-vendor partner with no
+    # allocations must still be rejected -- otherwise it's cash leaving the company with nothing
+    # to justify it.
+    pay = Payment.objects.create(company=env.c, direction="outbound", partner=env.customer, journal=env.J["BNK"],
+                                 date=env.d(6, 10), amount=D(50), currency_id="USD")
+    with pytest.raises(BusinessError, match="not a vendor"):
+        billing.post_payment(pay, env.accountant)
+
+
 def test_ecl_default_rate_matrix_applied_to_aging_buckets(env):
     # Item #10: AccountingSettings.ecl_rate_* used to default to 0% across every bucket (an
     # all-zero provision until someone configured it by hand). They now default to a standard

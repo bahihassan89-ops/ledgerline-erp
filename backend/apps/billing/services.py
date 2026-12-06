@@ -494,13 +494,25 @@ def post_payment(pay, user, allocations=()):
     if pay.direction == Payment.Direction.INBOUND and not p.is_customer:
         raise BusinessError(f"{p.name} is not a customer.", "not_customer")
     if pay.direction == Payment.Direction.OUTBOUND and not p.is_vendor:
-        raise BusinessError(f"{p.name} is not a vendor.", "not_vendor")
+        # Item #14 -- a pure customer (no vendor flag) can still be paid outbound, but only as a
+        # refund of their own posted credit note(s): COMPATIBLE already allows an outbound
+        # payment to settle an OUT_REFUND (services.allocate), so this is the one place blocking
+        # it. Require the allocations to be given up front and to be entirely that partner's own
+        # credit notes -- an unallocated outbound payment to a non-vendor would otherwise be cash
+        # leaving the company with no document to justify it.
+        refunding_own_credit_notes = p.is_customer and allocations and all(
+            inv.move_type == InvoiceType.OUT_REFUND and inv.partner_id == p.pk for inv, _ in allocations)
+        if not refunding_own_credit_notes:
+            raise BusinessError(f"{p.name} is not a vendor.", "not_vendor")
     pay.rate = gl.resolve_rate(company, pay.currency_id, pay.date,
                                pay.rate if pay.currency_id != company.base_currency_id and pay.rate != 1 else None)
     if not ensure_approved(company, DocumentType.PAYMENT, pay, gl.to_base(company, pay.amount, pay.rate), user):
         return pay
     inbound = pay.direction == Payment.Direction.INBOUND
-    ctrl = receivable_account(company, p) if inbound else payable_account(company, p)
+    # Item #14 -- an outbound refund to a pure customer settles against the same receivable
+    # control account their credit note credited, not the payable account an ordinary outbound
+    # vendor payment uses (the guard above already restricts this combination to that refund case).
+    ctrl = receivable_account(company, p) if inbound or not p.is_vendor else payable_account(company, p)
     bank = j.default_account
     if pay.method == "cheque":
         if not pay.cheque_number or not pay.cheque_due_date:
