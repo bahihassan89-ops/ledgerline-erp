@@ -8,8 +8,10 @@ from apps.billing.models import InvoiceLine
 from apps.core.api import CompanyViewSet
 from apps.core.exceptions import BusinessError
 from apps.core.serializers_base import CompanyScopedSerializer
-from apps.ledger.models import Account
+from apps.inventory.models import Product
+from apps.ledger.models import Account, Tax
 from apps.ledger.views import parse_date
+from apps.partners.models import Partner
 
 from . import services
 from .models import Asset, AssetCategory, DepreciationLine
@@ -35,15 +37,18 @@ class AssetSerializer(CompanyScopedSerializer):
     accumulated = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
     net_book_value = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
     bill_number = serializers.CharField(source="bill_line.invoice.number", read_only=True, default=None)
+    sale_invoice_number = serializers.CharField(source="sale_invoice.number", read_only=True, default=None)
+    sale_invoice_state = serializers.CharField(source="sale_invoice.state", read_only=True, default=None)
 
     class Meta:
         model = Asset
         fields = ["id", "code", "name", "name_ar", "category", "category_name", "serial_number", "location",
                   "custodian", "cost_center", "acquisition_date", "in_service_date", "depreciation_start", "cost",
                   "salvage_value", "opening_accumulated", "useful_life_months", "method", "declining_rate", "state",
-                  "accumulated", "net_book_value", "bill_line", "bill_number", "disposal_date", "disposal_proceeds",
-                  "disposal_entry", "notes"]
-        read_only_fields = ["state", "bill_line", "disposal_date", "disposal_proceeds", "disposal_entry"]
+                  "accumulated", "net_book_value", "bill_line", "bill_number", "sale_invoice", "sale_invoice_number",
+                  "sale_invoice_state", "disposal_date", "disposal_proceeds", "disposal_entry", "notes"]
+        read_only_fields = ["state", "bill_line", "sale_invoice", "disposal_date", "disposal_proceeds",
+                           "disposal_entry"]
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -70,13 +75,14 @@ class AssetCategoryViewSet(CompanyViewSet):
 
 class AssetViewSet(CompanyViewSet):
     module_code = "assets"
-    queryset = Asset.objects.select_related("category", "bill_line__invoice")
+    queryset = Asset.objects.select_related("category", "bill_line__invoice", "sale_invoice")
     serializer_class = AssetSerializer
     perms = {"list": "assets.asset.view", "schedule": "assets.asset.view", "register": "assets.asset.view",
              "tax_depreciation": "assets.asset.view", "unregistered": "assets.asset.view",
              "create": "assets.asset.manage", "update": "assets.asset.manage", "destroy": "assets.asset.manage",
              "confirm": "assets.asset.manage", "from_bill_line": "assets.asset.manage",
-             "run_depreciation": "assets.depreciation.run", "dispose": "assets.asset.dispose"}
+             "run_depreciation": "assets.depreciation.run", "dispose": "assets.asset.dispose",
+             "disposal_invoice": "assets.asset.dispose"}
     filterset_fields = ["state", "category"]
     search_fields = ["code", "name", "serial_number", "custodian"]
 
@@ -95,12 +101,31 @@ class AssetViewSet(CompanyViewSet):
 
     @action(detail=True, methods=["post"])
     def dispose(self, request, pk=None):
+        asset = self.get_object()
         acc = None
         if request.data.get("proceeds_account"):
             acc = get_object_or_404(Account, pk=request.data["proceeds_account"], company=self.company)
-        a = services.dispose(self.get_object(), parse_date(request.data.get("date"), timezone.localdate()),
-                             request.data.get("proceeds") or 0, acc, request.user, request.data.get("reason", ""))
+        proceeds = request.data.get("proceeds")
+        # A disposal invoice already fixes the proceeds amount -- the asset register doesn't need
+        # it retyped (and dispose() cross-checks it against the invoice line regardless).
+        if (proceeds is None or proceeds == "") and asset.sale_invoice_id:
+            proceeds = asset.sale_invoice.lines.get().subtotal
+        a = services.dispose(asset, parse_date(request.data.get("date"), timezone.localdate()),
+                             proceeds or 0, acc, request.user, request.data.get("reason", ""))
         return Response(self.get_serializer(a).data)
+
+    @action(detail=True, methods=["post"], url_path="disposal-invoice")
+    def disposal_invoice(self, request, pk=None):
+        """Item #15 -- draft a customer invoice (output VAT, ETA) to sell this asset. Post it
+        through the normal Customer Invoices screen, then call dispose() with the proceeds left
+        blank -- it will be read off the posted invoice."""
+        partner = get_object_or_404(Partner, pk=request.data.get("partner"), company=self.company)
+        product = get_object_or_404(Product, pk=request.data.get("product"), company=self.company)
+        tax = get_object_or_404(Tax, pk=request.data.get("tax"), company=self.company)
+        inv = services.create_disposal_invoice(
+            self.get_object(), parse_date(request.data.get("date"), timezone.localdate()), partner, product, tax,
+            request.data.get("proceeds") or 0, request.user)
+        return Response({"invoice": inv.pk, "invoice_number": inv.number or f"Draft #{inv.pk}"}, status=201)
 
     @action(detail=False, methods=["post"], url_path="run-depreciation")
     def run_depreciation(self, request):

@@ -172,9 +172,51 @@ def run_depreciation(company, up_to, user, assets=None):
 
 
 @transaction.atomic
+def create_disposal_invoice(asset, on_date, partner, product, tax, proceeds, user):
+    """Item #15 -- draft a normal customer invoice to sell this asset, instead of the old
+    workaround of invoicing the buyer separately with no link back to the asset. Posting it
+    (through the ordinary customer-invoice flow: VAT, ETA e-invoicing, approval) is a separate,
+    deliberate step -- dispose() below only accepts it once posted. The line is booked against
+    the asset's own cost account (not a revenue account) so dispose() can net the two postings
+    together without double-counting the proceeds; see dispose()'s docstring."""
+    asset = Asset.objects.select_for_update().select_related("category", "company").get(pk=asset.pk)
+    if asset.state not in (AssetState.RUNNING, AssetState.FULLY_DEPRECIATED):
+        raise BusinessError("Only assets in service can be disposed.", "invalid_state")
+    if asset.sale_invoice_id:
+        raise BusinessError("This asset already has a disposal invoice.", "already_invoiced")
+    proceeds = D(proceeds)
+    if proceeds <= 0:
+        raise BusinessError("Proceeds must be positive to invoice a buyer.", "invalid_amount")
+    from apps.billing.models import Invoice, InvoiceLine, InvoiceType
+    inv = Invoice.objects.create(company=asset.company, move_type=InvoiceType.OUT_INVOICE, partner=partner,
+                                 date=on_date, currency_id=asset.company.base_currency_id,
+                                 reference=f"Sale of fixed asset {asset.code}", created_by=user)
+    InvoiceLine.objects.create(invoice=inv, description=f"Sale of fixed asset {asset.code} — {asset.name}",
+                               product=product, account=asset.category.asset_account, quantity=1,
+                               unit_price=proceeds, tax=tax)
+    asset.sale_invoice = inv
+    asset.save(update_fields=["sale_invoice", "updated_at"])
+    audit.record("create_disposal_invoice", asset, {"invoice": inv.pk, "proceeds": str(proceeds)})
+    return inv
+
+
+@transaction.atomic
 def dispose(asset, on_date, proceeds, proceeds_account, user, reason=""):
     """Sale or scrapping. Depreciation is posted up to the disposal date first.
-    Dr Accumulated depreciation, Dr Proceeds account, Cr Asset cost, ± gain/loss on disposal."""
+    Dr Accumulated depreciation, Dr Proceeds account, Cr Asset cost, ± gain/loss on disposal.
+
+    Item #15 -- if create_disposal_invoice() drafted (and the normal invoice-posting flow has
+    since posted) a customer invoice for this asset, pass proceeds_account=None; `proceeds` must
+    match that invoice's line amount. Output VAT, ETA e-invoicing, approval and the buyer's
+    receivable balance were already booked by posting the invoice, which credited the asset's own
+    cost account for `proceeds` -- so the disposal entry below only needs to clear the *remaining*
+    cost (asset.cost - proceeds) instead of the full cost, and skips the separate cash/bank line
+    entirely. The gain/loss plug formula is unchanged either way."""
+    # `sale_invoice` is nullable -- select_related would turn this into a LEFT OUTER JOIN, and
+    # Postgres refuses "SELECT ... FOR UPDATE" across the nullable side of an outer join (see the
+    # same restriction on ChequeInstalmentPlan.invoice in billing.services.generate_instalment_
+    # cheques). It stays out of this select_related; Django just issues one extra SELECT for it
+    # the first time asset.sale_invoice is accessed below, which is harmless here.
     asset = Asset.objects.select_for_update().select_related("category", "company").get(pk=asset.pk)
     company = asset.company
     if asset.state not in (AssetState.RUNNING, AssetState.FULLY_DEPRECIATED):
@@ -182,7 +224,20 @@ def dispose(asset, on_date, proceeds, proceeds_account, user, reason=""):
     proceeds = D(proceeds)
     if proceeds < 0:
         raise BusinessError("Proceeds cannot be negative.", "invalid_amount")
-    if proceeds and (proceeds_account is None or proceeds_account.reconcilable or proceeds_account.is_group):
+    invoiced = asset.sale_invoice_id is not None
+    if invoiced:
+        if proceeds_account is not None:
+            raise BusinessError("A disposal invoice already covers the proceeds; leave the account blank.",
+                                "invalid_account")
+        inv = asset.sale_invoice
+        if inv.state != "posted":
+            raise BusinessError("The disposal invoice must be posted before the asset can be disposed.",
+                                "invoice_not_posted")
+        line = inv.lines.get()
+        if line.account_id != asset.category.asset_account_id or line.subtotal != proceeds:
+            raise BusinessError("Proceeds must match the posted disposal invoice's line amount.",
+                                "proceeds_mismatch")
+    elif proceeds and (proceeds_account is None or proceeds_account.reconcilable or proceeds_account.is_group):
         raise BusinessError("Choose a bank, cash or other-receivable account for the proceeds "
                             "(invoice the buyer separately if needed).", "invalid_account")
     run_depreciation(company, on_date, user, assets=[asset])
@@ -192,11 +247,14 @@ def dispose(asset, on_date, proceeds, proceeds_account, user, reason=""):
     nbv = asset.cost - accumulated
     result = proceeds - nbv  # + gain, - loss
     st = gl.settings_for(company)
-    specs = [gl.LineSpec(account=cat.asset_account, credit=asset.cost, description=f"Disposal {asset.code}")]
+    asset_remaining = asset.cost - (proceeds if invoiced else ZERO)
+    specs = [gl.LineSpec(account=cat.asset_account, debit=-asset_remaining if asset_remaining < 0 else ZERO,
+                         credit=asset_remaining if asset_remaining >= 0 else ZERO,
+                         description=f"Disposal {asset.code}")]
     if accumulated:
         specs.append(gl.LineSpec(account=cat.accumulated_account, debit=accumulated,
                                  description=f"Disposal {asset.code} — accumulated depreciation"))
-    if proceeds:
+    if not invoiced and proceeds:
         specs.append(gl.LineSpec(account=proceeds_account, debit=proceeds, description=f"Proceeds {asset.code}"))
     if result > 0:
         specs.append(gl.LineSpec(account=gl.require_account(st.asset_disposal_gain_account, "gain on disposal"),

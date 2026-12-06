@@ -74,6 +74,11 @@ class Asset(CompanyScoped):
     state = models.CharField(max_length=20, choices=AssetState.choices, default=AssetState.DRAFT, db_index=True)
     bill_line = models.OneToOneField("billing.InvoiceLine", null=True, blank=True, on_delete=models.PROTECT,
                                      related_name="asset")
+    # Item #15 -- the posted customer invoice (output VAT, ETA e-invoicing, normal approval chain)
+    # that sells this asset to a buyer, if disposal is a sale rather than a scrapping. Drafted by
+    # services.create_disposal_invoice and consumed by services.dispose() once posted.
+    sale_invoice = models.ForeignKey("billing.Invoice", null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="+")
     disposal_date = models.DateField(null=True, blank=True)
     disposal_proceeds = models.DecimalField(**MONEY)
     disposal_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,

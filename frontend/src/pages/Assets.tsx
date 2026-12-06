@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import Attachments from '../components/Attachments'
-import { AccountSelect, CostCenterSelect, SimpleSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, PartnerSelect, ProductSelect, SimpleSelect, TaxSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, Tabs, useAction } from '../components/ui'
 import { patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -116,15 +116,57 @@ function AssetForm({ initial, onClose, onSaved }: any) {
 
 function DisposeDialog({ asset, onClose, onDone }: any) {
   const [f, setF] = useState<any>({ date: today(), proceeds: '0', proceeds_account: null, reason: '' })
+  // Item #15 -- selling a fixed asset needs output VAT and an e-invoice like any other sale, not
+  // just a cash-proceeds journal line. "Sell to a customer" drafts a normal customer invoice
+  // against this asset first; disposal only finalises (removes the asset, books gain/loss) once
+  // that invoice is posted, so the maker-checker/ETA flow on the invoice runs normally in between.
+  const [inv, setInv] = useState<any>({ partner: null, product: null, tax: null, proceeds: '0' })
+  const [sell, setSell] = useState(false)
   const { run, busy } = useAction()
+  const invoiced = !!asset.sale_invoice
+  const invoicePosted = asset.sale_invoice_state === 'posted'
+  const createInvoice = async () => {
+    const r = await run(() => post(`/assets/${asset.id}/disposal-invoice/`, { date: f.date, ...inv }),
+      'Disposal invoice drafted — post it from Customer Invoices, then come back here to dispose.')
+    if (r) onDone()
+  }
+  const disposeNow = async () => {
+    const payload = invoiced ? { date: f.date, reason: f.reason } : f
+    if (await run(() => post(`/assets/${asset.id}/dispose/`, payload), 'Disposal posted')) onDone()
+  }
   return (
-    <Modal title={`Dispose ${asset.code}`} onClose={onClose} footer={<button className="primary danger" disabled={busy} onClick={async () => { if (await run(() => post(`/assets/${asset.id}/dispose/`, f), 'Disposal posted')) onDone() }}>Post disposal</button>}>
+    <Modal title={`Dispose ${asset.code}`} onClose={onClose}
+      footer={invoiced
+        ? <button className="primary danger" disabled={busy || !invoicePosted} onClick={disposeNow}>Post disposal</button>
+        : sell
+          ? <button className="primary" disabled={busy || !inv.partner || !inv.product || !inv.tax || !num(inv.proceeds)} onClick={createInvoice}>Create disposal invoice</button>
+          : <button className="primary danger" disabled={busy} onClick={disposeNow}>Post disposal</button>}>
       <div className="alert info">Depreciation is posted up to the disposal date first. Gain or loss = proceeds − net book value.</div>
-      <div className="grid form">
-        <Field label="Disposal date"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-        <Field label="Sale proceeds (0 = scrapped)"><input className="num" value={f.proceeds} onChange={(e) => setF({ ...f, proceeds: e.target.value })} /></Field>
-      </div>
-      {num(f.proceeds) > 0 && <Field label="Proceeds received into"><AccountSelect value={f.proceeds_account} onChange={(v) => setF({ ...f, proceeds_account: v })} filter={(a) => ['bank', 'cash', 'current_asset'].includes(a.account_type)} /></Field>}
+      <Field label="Disposal date"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+      {invoiced ? (
+        invoicePosted
+          ? <div className="alert ok">Disposal invoice {asset.sale_invoice_number} is posted — proceeds are read from it.</div>
+          : <div className="alert warn">Disposal invoice {asset.sale_invoice_number} is {label(asset.sale_invoice_state)}. Post it from Customer Invoices first, then come back here to dispose.</div>
+      ) : (
+        <>
+          <label className="row" style={{ margin: '8px 0' }}>
+            <input type="checkbox" checked={sell} onChange={(e) => setSell(e.target.checked)} /> Sell to a customer (charge output VAT, e-invoice)
+          </label>
+          {sell ? (
+            <>
+              <Field label="Customer"><PartnerSelect kind="customer" value={inv.partner} onChange={(v) => setInv({ ...inv, partner: v })} /></Field>
+              <Field label="Product" hint="Needs its own ETA item code."><ProductSelect value={inv.product} onChange={(v) => setInv({ ...inv, product: v })} filter={(p) => !!p.eta_item_code} /></Field>
+              <Field label="VAT code"><TaxSelect scope="sale" value={inv.tax} onChange={(v) => setInv({ ...inv, tax: v })} /></Field>
+              <Field label="Sale price (excl. VAT)"><input className="num" value={inv.proceeds} onChange={(e) => setInv({ ...inv, proceeds: e.target.value })} /></Field>
+            </>
+          ) : (
+            <>
+              <Field label="Sale proceeds (0 = scrapped)"><input className="num" value={f.proceeds} onChange={(e) => setF({ ...f, proceeds: e.target.value })} /></Field>
+              {num(f.proceeds) > 0 && <Field label="Proceeds received into"><AccountSelect value={f.proceeds_account} onChange={(v) => setF({ ...f, proceeds_account: v })} filter={(a) => ['bank', 'cash', 'current_asset'].includes(a.account_type)} /></Field>}
+            </>
+          )}
+        </>
+      )}
       <Field label="Reason / buyer"><input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
     </Modal>
   )

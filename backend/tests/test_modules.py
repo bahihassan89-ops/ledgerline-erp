@@ -154,6 +154,62 @@ def test_asset_depreciation_disposal_and_register(eg):
     assert t.get("120106", 0) == 0 and t.get("120206", 0) == 0
 
 
+def test_asset_disposal_with_customer_invoice_charges_output_vat(eg):
+    # Item #15 -- selling (not scrapping) a fixed asset has to go through a normal customer
+    # invoice so the sale carries output VAT and an e-invoice, like any other sale, instead of a
+    # bare cash-proceeds journal line with no VAT at all. Same figures as
+    # test_asset_depreciation_disposal_and_register (NBV 29,000 sold for 32,000, gain 3,000) so
+    # the disposal-side gain/loss result can be checked unchanged against the cash case.
+    cat = AssetCategory.objects.get(company=eg.c, name="Computers & IT")
+    a = Asset.objects.create(company=eg.c, code="FA9", name="Server", category=cat, acquisition_date=eg.d(1, 10),
+                             in_service_date=eg.d(1, 10), cost=D(36000), useful_life_months=36,
+                             method="straight_line")
+    e = gl.create_entry(eg.c, eg.J["GEN"], eg.d(1, 10), [
+        gl.LineSpec(account=eg.A["120106"], debit=D(36000)), gl.LineSpec(account=eg.A["110110"], credit=D(36000))],
+        user=eg.cfo)
+    gl.post_entry(e, eg.cfo)
+    fa.confirm(a, eg.cfo)
+    fa.run_depreciation(eg.c, eg.d(7, 31), eg.cfo)  # Jan-Jul = 7,000 accumulated -> NBV 29,000
+
+    inv = fa.create_disposal_invoice(a, eg.d(7, 31), eg.customer, eg.service, eg.T["VAT14-S"], D(32000), eg.cfo)
+    assert inv.move_type == "out_invoice" and inv.state == "draft"
+    a.refresh_from_db()
+    assert a.sale_invoice_id == inv.pk and a.state == "running"  # still in service -- not disposed yet
+
+    with pytest.raises(BusinessError, match="must be posted"):
+        fa.dispose(a, eg.d(7, 31), D(32000), None, eg.cfo)
+
+    inv = billing.post_invoice(inv, eg.cfo)
+    assert inv.state == "posted" and inv.amount_total == D("36480")  # 32,000 + 14% VAT
+    line = inv.lines.get()
+    assert line.account == eg.A["120106"] and line.subtotal == D(32000)
+
+    a = fa.dispose(a, eg.d(7, 31), D(32000), None, eg.cfo)
+    assert a.state == "disposed" and a.disposal_proceeds == D(32000)
+    t = tb(eg)
+    assert t["520501"] == D(7000) and t["420103"] == D(-3000)  # same gain as the cash-sale case
+    assert t.get("120106", 0) == 0 and t.get("120206", 0) == 0
+    assert t["110201"] == D(36480)  # AR debited by the invoice for proceeds + VAT
+    assert t["210301"] == D(-4480)  # output VAT payable, 14% of 32,000
+    assert billing.subledger_reconciliation(eg.c, eg.d(12, 31))["receivable"]["reconciled"]
+
+
+def test_asset_disposal_invoice_rejects_second_invoice_and_proceeds_mismatch(eg):
+    cat = AssetCategory.objects.get(company=eg.c, name="Computers & IT")
+    a = Asset.objects.create(company=eg.c, code="FA10", name="Server", category=cat, acquisition_date=eg.d(1, 10),
+                             in_service_date=eg.d(1, 10), cost=D(36000), useful_life_months=36,
+                             method="straight_line")
+    fa.confirm(a, eg.cfo)
+    fa.create_disposal_invoice(a, eg.d(7, 31), eg.customer, eg.service, eg.T["VAT14-S"], D(32000), eg.cfo)
+    with pytest.raises(BusinessError, match="already has a disposal invoice"):
+        fa.create_disposal_invoice(a, eg.d(7, 31), eg.customer, eg.service, eg.T["VAT14-S"], D(1000), eg.cfo)
+    a.refresh_from_db()
+    inv = billing.post_invoice(a.sale_invoice, eg.cfo)
+    assert inv.state == "posted"
+    with pytest.raises(BusinessError, match="must match"):
+        fa.dispose(a, eg.d(7, 31), D(99999), None, eg.cfo)  # doesn't match the posted invoice's line
+
+
 def test_declining_balance_reaches_salvage(eg):
     cat = AssetCategory.objects.get(company=eg.c, name="Motor Vehicles")
     a = Asset.objects.create(company=eg.c, code="FA2", name="Truck", category=cat, acquisition_date=eg.d(1, 1),
