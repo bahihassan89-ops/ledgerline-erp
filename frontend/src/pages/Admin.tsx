@@ -168,6 +168,13 @@ function DefaultsTab() {
     <h3>Expected Credit Loss (bad-debt) provision rates</h3>
     <div className="muted">Applied to each AR aging bucket on the "ECL aged receivables" report. Leave at 0% if you don't provision for bad debts.</div>
     <div className="grid form">{ECL_RATES.map(([k, l]) => <Field key={k} label={`${l} %`}><input className="num" value={data[k] ?? ''} onChange={(e) => setData({ ...data, [k]: e.target.value })} /></Field>)}</div>
+    <h3>Bank overdraft control</h3>
+    <div className="muted">When a payment or cheque clearing would run a bank/cash account further below zero than its own overdraft facility (set per account in the Chart of Accounts). "Allow" (default) keeps today's behaviour with no check at all.</div>
+    <div className="grid form">
+      <Field label="Policy"><select value={data.overdraft_policy} onChange={(e) => setData({ ...data, overdraft_policy: e.target.value })}>
+        <option value="allow">Allow (no check)</option><option value="warn">Warn (post, but record it for review)</option><option value="block">Block (unless a Financial Controller or above posts it)</option>
+      </select></Field>
+    </div>
     <div><button className="primary" disabled={busy} onClick={() => run(() => patch('/accounting-settings/', data), 'Saved')}>Save</button></div>
   </div>
 }

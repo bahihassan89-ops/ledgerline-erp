@@ -85,6 +85,11 @@ class Account(CompanyScoped):
     requires_cost_center = models.BooleanField(default=False)
     description = models.TextField(blank=True)
     active = models.BooleanField(default=True)
+    # Item #16 -- how far below zero (base currency) this bank/cash account may legitimately run,
+    # e.g. an agreed bank overdraft facility, before AccountingSettings.overdraft_policy applies.
+    # Default 0 = no facility: any negative balance is flagged. Meaningless (and never checked)
+    # on anything other than account_type "bank"/"cash" -- see ledger.services.check_overdraft.
+    overdraft_limit = models.DecimalField(**MONEY)
     # Intercompany tracking at the GL-account level, mirroring Partner.is_intercompany /
     # linked_company. Lets the consolidation engine find due-to/due-from, investment-in-
     # subsidiary and IC revenue/cost accounts without guessing from the account code.
@@ -417,6 +422,13 @@ class AccountingSettings(models.Model):
     # the post outright via the same BusinessError mechanism as the existing lock_date/period checks.
     future_date_policy = models.CharField(max_length=10, choices=[("allow", "Allow"), ("warn", "Warn"),
                                                                    ("block", "Block")], default="allow")
+    # Item #16 -- bank overdraft control, same allow/warn/block shape as future_date_policy above
+    # and the same default ("allow" = no check at all, so existing companies/tests are unaffected
+    # until a company opts in). "block" can still be overridden by a Financial Controller (level
+    # 4+) or above -- same convention as billing.services._three_way_match's price-tolerance
+    # check -- so an urgent payment is never truly un-postable. See ledger.services.check_overdraft.
+    overdraft_policy = models.CharField(max_length=10, choices=[("allow", "Allow"), ("warn", "Warn"),
+                                                                 ("block", "Block")], default="allow")
 
 
 class EntryState(models.TextChoices):

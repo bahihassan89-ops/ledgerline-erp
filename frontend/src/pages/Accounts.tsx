@@ -91,14 +91,14 @@ export default function Accounts() {
 
 function AccountForm({ initial, onClose, onSaved }: any) {
   const isNew = !initial.id
-  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', account_type: 'expense', account_class: 'expense', active: true, is_control: false, requires_cost_center: false, currency: null, description: '', cash_flow_category: '', ...initial })
+  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', account_type: 'expense', account_class: 'expense', active: true, is_control: false, requires_cost_center: false, currency: null, description: '', cash_flow_category: '', overdraft_limit: '0', ...initial })
   const { data: groups } = useFetch<any[]>('/accounts/', { account_type: 'group' })
   const { run, busy } = useAction()
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
   const parent = groups?.find((g) => g.id === f.parent)
   const cls = parent?.account_class || f.account_class
   const save = async () => {
-    const body = { code: f.code, name: f.name, name_ar: f.name_ar, parent: f.parent || null, account_class: cls, account_type: f.account_type, is_control: f.is_control, requires_cost_center: f.requires_cost_center, currency: f.currency || null, description: f.description, active: f.active, cash_flow_category: f.cash_flow_category }
+    const body = { code: f.code, name: f.name, name_ar: f.name_ar, parent: f.parent || null, account_class: cls, account_type: f.account_type, is_control: f.is_control, requires_cost_center: f.requires_cost_center, currency: f.currency || null, description: f.description, active: f.active, cash_flow_category: f.cash_flow_category, overdraft_limit: f.account_type === 'bank' || f.account_type === 'cash' ? (f.overdraft_limit || '0') : '0' }
     const r = await run(() => (isNew ? post('/accounts/', body) : patch(`/accounts/${f.id}/`, body)), 'Account saved')
     if (r) onSaved()
   }
@@ -126,6 +126,9 @@ function AccountForm({ initial, onClose, onSaved }: any) {
         </Field>
         <Field label="Restrict to currency"><CurrencySelect allowEmpty value={f.currency} onChange={(v) => set("currency", v)} /></Field>
       </div>
+      {(f.account_type === 'bank' || f.account_type === 'cash') && <Field label="Overdraft facility" hint="How far below zero this account may run before the company's overdraft policy (Accounting Setup → Default accounts) applies. 0 = none.">
+        <input className="num" value={f.overdraft_limit} onChange={(e) => set('overdraft_limit', e.target.value)} />
+      </Field>}
       <label className="check"><input type="checkbox" checked={f.is_control} onChange={(e) => set('is_control', e.target.checked)} />Control account — only sub-ledgers (invoices, payments, stock) may post</label>
       <label className="check"><input type="checkbox" checked={f.requires_cost_center} onChange={(e) => set('requires_cost_center', e.target.checked)} />Require a cost center on every line</label>
       <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => set('active', e.target.checked)} />Active</label>

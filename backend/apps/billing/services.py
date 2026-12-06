@@ -528,6 +528,10 @@ def post_payment(pay, user, allocations=()):
                     partner=p, description=pay.memo or pay.reference),
     ]
     specs = gl.lines_from_document_amounts(company, pay.rate, specs)
+    # Item #16 -- a no-op unless `bank` is actually a bank/cash account (a cheque payment above
+    # reassigns `bank` to the cheques clearing account instead; the real bank balance only moves
+    # once the cheque is cleared -- see the matching check in cheque_clear below).
+    gl.check_overdraft(company, bank, pay.date, specs[0].debit - specs[0].credit, user)
     prefix = "RCPT" if inbound else "PAY"
     pay.number = Sequence.next_number(company, f"doc:{prefix}", _fiscal_year_of(company, pay.date), prefix)
     entry = gl.create_entry(company, j, pay.date, specs, user=user, reference=f"{pay.number} {pay.reference}".strip(),
@@ -597,6 +601,10 @@ def cheque_clear(pay, user, on_date):
                          description=desc)]
     rate = gl.resolve_rate(company, pay.currency_id, on_date)
     specs = gl.lines_from_document_amounts(company, rate, specs)
+    # Item #16 -- this is the other place (besides a non-cheque payment in post_payment) where a
+    # real bank/cash account's balance actually moves: a cheque payment posts to the cheques
+    # clearing account first and only reaches the bank once it clears, here.
+    gl.check_overdraft(company, bank, on_date, specs[0].debit - specs[0].credit, user)
     # the cheque account must clear at the rate it was booked at; any FX difference goes to realised FX
     booked = gl.to_base(company, pay.amount, pay.rate)
     chq_spec = specs[1]

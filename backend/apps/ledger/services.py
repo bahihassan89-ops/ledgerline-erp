@@ -159,6 +159,42 @@ def check_posting_date(company, on_date, user, *, closing=False) -> FiscalPeriod
     return period
 
 
+def account_balance(company, account, as_of) -> Decimal:
+    """Posted balance of `account` as of (inclusive) `as_of`, debit-normal sign, in base
+    currency -- the same Sum(debit)-Sum(credit) aggregate every other balance consumer in this
+    codebase already uses (apps.banking.services.reconciliation_report, apps.ledger.reports.
+    petty_cash_register/liquidity_view); there is no maintained running-balance field anywhere."""
+    agg = JournalLine.objects.filter(company=company, account=account, posted=True,
+                                     date__lte=as_of).aggregate(d=Sum("debit"), c=Sum("credit"))
+    return (agg["d"] or ZERO) - (agg["c"] or ZERO)
+
+
+def check_overdraft(company, account, as_of, delta, user):
+    """Item #16 -- warn (or block) a posting that would run a bank/cash account further below
+    zero than its agreed overdraft facility (Account.overdraft_limit). Same allow/warn/block
+    shape, and the same precedence (checked last, after the harder lock/period rules), as
+    check_posting_date's future_date_policy check above. `delta` is the net base-currency change
+    this posting applies to `account` (positive increases its balance); only ever meaningful for
+    account_type "bank"/"cash" -- anything else is a no-op."""
+    if account.account_type not in ("bank", "cash"):
+        return
+    settings = getattr(company, "accounting", None)
+    policy = getattr(settings, "overdraft_policy", "allow") if settings else "allow"
+    if policy == "allow":
+        return
+    resulting = account_balance(company, account, as_of) + D(delta)
+    if resulting >= -account.overdraft_limit:
+        return
+    if policy == "block" and user.level_for(company.pk) < 4:
+        raise BusinessError(
+            f"Posting this would overdraw {account.code} {account.name} to {resulting:,.2f} "
+            f"(facility {account.overdraft_limit:,.2f} below zero). A Financial Controller "
+            "(level 4+) must post this.", "overdraft")
+    audit.record("overdraft_warning", account, {"resulting_balance": str(resulting),
+                                                 "overdraft_limit": str(account.overdraft_limit)},
+                 company_id=company.pk)
+
+
 def create_fiscal_year(company, start_year: int, user=None) -> FiscalYear:
     m = company.fiscal_year_start_month
     start = date_cls(start_year, m, 1)

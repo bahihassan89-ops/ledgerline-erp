@@ -11,7 +11,7 @@ from apps.billing import services as billing
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.billing.revaluation import revalue
 from apps.core.exceptions import BusinessError
-from apps.core.models import ExchangeRate
+from apps.core.models import AuditLog, ExchangeRate
 from apps.inventory import services as stock
 from apps.inventory.models import LandedCost, MoveType, Product, ProductValuation
 from apps.ledger import reports
@@ -67,6 +67,82 @@ def test_cheque_bounced_reopens_invoice(eg):
     t = tb(eg)
     assert t["110201"] == D(8000) and t.get("110205", 0) == 0
     assert billing.subledger_reconciliation(eg.c, eg.d(12, 31))["receivable"]["reconciled"]
+
+
+# ------------------------------------------------------------------ bank overdraft (item #16)
+
+def test_overdraft_allow_is_default_and_unenforced(eg):
+    """A company that hasn't opted in sees no change at all, however far the account runs below
+    zero -- the default policy, and the default overdraft_limit (0), must leave existing behaviour
+    untouched."""
+    assert eg.c.accounting.overdraft_policy == "allow"
+    pay = Payment.objects.create(company=eg.c, direction="outbound", partner=eg.vendor, journal=eg.J["BNK"],
+                                 date=eg.d(3, 1), amount=D(5000), currency_id="EGP")
+    billing.post_payment(pay, eg.accountant)
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 1)) == D(-5000)
+
+
+def test_overdraft_warn_policy_posts_but_logs_a_warning(eg):
+    eg.c.accounting.overdraft_policy = "warn"
+    eg.c.accounting.save()
+    pay = Payment.objects.create(company=eg.c, direction="outbound", partner=eg.vendor, journal=eg.J["BNK"],
+                                 date=eg.d(3, 1), amount=D(3000), currency_id="EGP")
+    billing.post_payment(pay, eg.accountant)
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 1)) == D(-3000)
+    assert AuditLog.objects.filter(company=eg.c, action="overdraft_warning").exists()
+
+
+def test_overdraft_block_policy_blocks_clerk_but_senior_can_override(eg):
+    eg.c.accounting.overdraft_policy = "block"
+    eg.c.accounting.save()
+    pay = Payment.objects.create(company=eg.c, direction="outbound", partner=eg.vendor, journal=eg.J["BNK"],
+                                 date=eg.d(3, 1), amount=D(4000), currency_id="EGP")
+    with pytest.raises(BusinessError) as ei:
+        billing.post_payment(pay, eg.accountant)
+    assert ei.value.code == "overdraft"
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 1)) == 0  # nothing posted
+    pay.refresh_from_db()
+    assert pay.state == "draft"
+    # A Financial Controller (level 4+) -- here the CFO, level 5 -- may still post it.
+    billing.post_payment(pay, eg.cfo)
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 1)) == D(-4000)
+
+
+def test_overdraft_respects_the_accounts_own_facility(eg):
+    """A bank account with an agreed facility isn't flagged until it's actually exceeded."""
+    eg.c.accounting.overdraft_policy = "block"
+    eg.c.accounting.save()
+    bank = eg.A["110110"]
+    bank.overdraft_limit = D(5000)
+    bank.save()
+    pay = Payment.objects.create(company=eg.c, direction="outbound", partner=eg.vendor, journal=eg.J["BNK"],
+                                 date=eg.d(3, 1), amount=D(4000), currency_id="EGP")
+    billing.post_payment(pay, eg.accountant)  # -4000 is within the 5000 facility
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 1)) == D(-4000)
+    pay2 = Payment.objects.create(company=eg.c, direction="outbound", partner=eg.vendor, journal=eg.J["BNK"],
+                                  date=eg.d(3, 2), amount=D(2000), currency_id="EGP")
+    with pytest.raises(BusinessError):  # would reach -6000, past the 5000 facility
+        billing.post_payment(pay2, eg.accountant)
+
+
+def test_overdraft_checked_again_when_a_cheque_clears(eg):
+    """post_payment for a cheque posts to the cheques-payable account (not bank/cash), so the
+    overdraft check there is a no-op -- the real bank balance only moves, and so is only checked,
+    when the cheque clears."""
+    eg.c.accounting.overdraft_policy = "block"
+    eg.c.accounting.save()
+    pay = Payment.objects.create(company=eg.c, direction="outbound", partner=eg.vendor, journal=eg.J["BNK"],
+                                 date=eg.d(3, 5), amount=D(4000), currency_id="EGP", method="cheque",
+                                 cheque_number="555", cheque_due_date=eg.d(3, 20))
+    billing.post_payment(pay, eg.accountant)  # bank untouched -- no overdraft check triggered yet
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 5)) == 0
+    with pytest.raises(BusinessError) as ei:
+        billing.cheque_clear(pay, eg.accountant, eg.d(3, 21))
+    assert ei.value.code == "overdraft"
+    pay.refresh_from_db()
+    assert pay.cheque_state == "issued"
+    billing.cheque_clear(pay, eg.cfo, eg.d(3, 21))
+    assert gl.account_balance(eg.c, eg.A["110110"], eg.d(3, 21)) == D(-4000)
 
 
 # ------------------------------------------------------------------ bank reconciliation
