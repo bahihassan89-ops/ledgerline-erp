@@ -57,7 +57,20 @@ const TEMPLATES: Record<string, [string, string]> = {
   'opening-balances': ['account_code,debit,credit', '110110,100000,\n310101,,100000'],
   'open-items-receivable': ['partner_code,number,date,due_date,currency,amount,rate', 'C001,INV-OLD-001,2025-12-15,2026-01-14,EGP,25000,1'],
   'open-items-payable': ['partner_code,number,date,due_date,currency,amount,rate', 'V001,BILL-778,2025-12-20,2026-01-19,EGP,12000,1'],
-  journal: ['account_code,debit,credit,description,partner_code,cost_center_code', '520101,150000,,Salaries,,ADM\n210201,,150000,Net salaries payable,,'],
+}
+
+const JOURNAL_HEADER = 'account_code,debit,credit,description,partner_code,cost_center_code'
+// Item #17 -- a ready-made, correctly-balanced example for the one import kind accountants reach
+// for every month: the payroll summary from an external payroll provider/HR system. Uses the
+// payroll accounts the standard chart of accounts already seeds (520101/520103/210201/210203/
+// 210305), none of which are tax-control accounts, so it posts through any general/bank/cash journal.
+const JOURNAL_PRESETS: Record<string, { label: string; narration: string; rows: string }> = {
+  general: { label: 'General (blank example)', narration: 'Imported journal',
+    rows: '520101,150000,,Salaries,,ADM\n210201,,150000,Net salaries payable,,' },
+  payroll: { label: 'Payroll summary', narration: 'Payroll',
+    rows: ['520101,100000,,Gross salaries,,', '520103,18750,,Social insurance — employer share,,',
+          '210305,,8500,Payroll income tax withheld,,', '210203,,29750,Social insurance payable (employee + employer),,',
+          '210201,,80500,Net salaries payable,,'].join('\n') },
 }
 
 export function Imports() {
@@ -66,6 +79,7 @@ export function Imports() {
   const [date, setDate] = useState(today())
   const [journal, setJournal] = useState<number | null>(null)
   const [narration, setNarration] = useState('Imported journal')
+  const [preset, setPreset] = useState('general')
   const [result, setResult] = useState<any>(null)
   const { run, busy } = useAction()
   const kind = tab.startsWith('open-items') ? 'open-items' : tab
@@ -76,7 +90,7 @@ export function Imports() {
     const r = await run(() => post(`/imports/${kind}/`, body), 'Imported')
     if (r) { setResult(r); setRows([]) }
   }
-  const tpl = TEMPLATES[tab]
+  const tpl: [string, string] = tab === 'journal' ? [JOURNAL_HEADER, JOURNAL_PRESETS[preset].rows] : TEMPLATES[tab]
   return (
     <>
       <PageHead title="Imports & Go-Live — ترحيل الأرصدة" sub="Bring balances from the previous system: 1) opening trial balance, 2) open customer and vendor items, 3) opening stock (Stock → Opening stock). Opening Balance Equity must end at zero." />
@@ -87,7 +101,11 @@ export function Imports() {
         {tab === 'journal' && <div className="alert info">Creates a <b>draft</b> journal entry (payroll summaries, allocations…) for review and posting.</div>}
         <div className="grid form">
           {tab !== 'open-items-receivable' && tab !== 'open-items-payable' && <Field label="Entry date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
-          {tab === 'journal' && <><Field label="Journal"><JournalSelect types={['general', 'bank', 'cash']} value={journal} onChange={setJournal} /></Field><Field label="Narration"><input value={narration} onChange={(e) => setNarration(e.target.value)} /></Field></>}
+          {tab === 'journal' && <><Field label="Template" hint="Pick the one closest to what you're importing, then download it to see the exact columns">
+            <select value={preset} onChange={(e) => { const p = e.target.value; setPreset(p); setNarration(JOURNAL_PRESETS[p].narration) }}>
+              {Object.entries(JOURNAL_PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select></Field>
+            <Field label="Journal"><JournalSelect types={['general', 'bank', 'cash']} value={journal} onChange={setJournal} /></Field><Field label="Narration"><input value={narration} onChange={(e) => setNarration(e.target.value)} /></Field></>}
           <Field label="CSV file" hint={`Columns: ${tpl[0]}`}><input type="file" accept=".csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setRows(parseCSV(await f.text())) }} /></Field>
         </div>
         <div className="row"><button className="sm" onClick={() => download(`${tab}-template.csv`, `${tpl[0]}\n${tpl[1]}\n`)}>Download template</button><span style={{ flex: 1 }} />
