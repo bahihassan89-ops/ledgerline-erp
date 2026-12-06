@@ -77,6 +77,7 @@ CATALOG = {
     "einvoice.document.submit": "Submit, refresh and resubmit e-invoices",
     "einvoice.document.cancel": "Request cancellation of e-invoices on ETA",
     "einvoice.settings.manage": "Configure the ETA connection",
+    "einvoice.vendor_match.signoff": "Sign off a vendor e-invoice match, releasing withheld input VAT",
     # Planning
     "planning.budget.view": "View budgets and budget-vs-actual",
     "planning.budget.manage": "Create and approve budgets",
@@ -129,6 +130,9 @@ CONTROLLER = SENIOR + [
     # through maker-checker (see apps.ledger.services.request_tax_rate_change and
     # apps.einvoice.services.request_eta_settings_change) requiring CFO approval -- see item #3.
     "ledger.tax.manage", "einvoice.settings.manage",
+    # Item #11 -- Controller sign-off on a vendor e-invoice/bill match; releases the input VAT
+    # that post_invoice withheld pending that review (see apps.einvoice.services.signoff_match).
+    "einvoice.vendor_match.signoff",
     # The Controller/CFO is typically the person who actually set up the company (see
     # apps.core.services._grant_submitter_membership) -- they need to be able to hire/assign roles
     # and stand up department teams themselves, not just the System Administrator. Narrower than

@@ -130,7 +130,7 @@ class EtaDocumentViewSet(CompanyReadOnlyViewSet):
     http_method_names = ["get", "post", "head", "options"]
     perms = {"list": "einvoice.document.view", "payload": "einvoice.document.view",
              "received": "einvoice.document.view", "cancel": "einvoice.document.cancel",
-             "*": "einvoice.document.submit"}
+             "signoff": "einvoice.vendor_match.signoff", "*": "einvoice.document.submit"}
     filterset_fields = ["state", "document_type"]
     search_fields = ["internal_id", "uuid", "invoice__partner__name"]
 
@@ -167,6 +167,18 @@ class EtaDocumentViewSet(CompanyReadOnlyViewSet):
         if request.method == "POST":
             services.fetch_received(self.company)
         rows = EtaReceivedDocument.objects.filter(company=self.company).select_related("bill")[:500]
-        return Response([{"uuid": r.uuid, "internal_id": r.internal_id, "issuer_id": r.issuer_id,
+        return Response([{"id": r.pk, "uuid": r.uuid, "internal_id": r.internal_id, "issuer_id": r.issuer_id,
                           "issuer_name": r.issuer_name, "date": r.date_issued, "total": str(r.total),
-                          "status": r.status, "bill": r.bill.number if r.bill else None} for r in rows])
+                          "status": r.status, "bill": r.bill.number if r.bill else None,
+                          "bill_id": r.bill_id, "vat_withheld": bool(r.bill and r.bill.vat_input_withheld),
+                          "signed_off_at": r.signed_off_at} for r in rows])
+
+    @action(detail=False, methods=["post"])
+    def signoff(self, request):
+        """Item #11 -- Controller sign-off on a vendor e-invoice match; releases the bill's
+        withheld input VAT. Pass {"id": <received-document id>, "bill_id": <optional, to link
+        manually when fetch_received()'s auto-match missed it>}."""
+        doc = EtaReceivedDocument.objects.get(pk=request.data["id"], company=self.company)
+        doc = services.signoff_match(doc, request.user, bill_id=request.data.get("bill_id"))
+        return Response({"id": doc.pk, "bill": doc.bill.number if doc.bill else None,
+                         "signed_off_at": doc.signed_off_at})

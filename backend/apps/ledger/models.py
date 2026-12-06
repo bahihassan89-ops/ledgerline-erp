@@ -386,6 +386,10 @@ class AccountingSettings(models.Model):
     production_scrap_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT, related_name="+")
     subcontracting_clearing_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT,
                                                          related_name="+")
+    # Item #11 -- a vendor bill's input VAT is parked here at posting time (instead of the real
+    # input-VAT account) until a Controller signs off on the matching ETA e-invoice; see
+    # billing.services.post_invoice and einvoice.services.signoff_match.
+    vat_input_unmatched_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT, related_name="+")
     depreciation_journal = models.ForeignKey(Journal, null=True, on_delete=models.PROTECT, related_name="+")
     opening_journal = models.ForeignKey(Journal, null=True, on_delete=models.PROTECT, related_name="+")
     sales_journal = models.ForeignKey(Journal, null=True, on_delete=models.PROTECT, related_name="+")

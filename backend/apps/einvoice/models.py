@@ -1,6 +1,7 @@
 """Egyptian Tax Authority (ETA) e-invoicing."""
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import models
 
 from apps.core.crypto import EncryptedTextField
@@ -171,6 +172,13 @@ class EtaReceivedDocument(models.Model):
     status = models.CharField(max_length=20, blank=True)
     bill = models.ForeignKey("billing.Invoice", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     fetched_at = models.DateTimeField(auto_now=True)
+    # Item #11 -- fetch_received() above only establishes an unaudited candidate link (tax number
+    # + reference match). A Controller must review it and sign off before the matched bill's input
+    # VAT, withheld at posting time (see billing.services.post_invoice), is actually released --
+    # see einvoice.services.signoff_match.
+    signed_off_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                      related_name="+")
+    signed_off_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         unique_together = [("company", "uuid")]

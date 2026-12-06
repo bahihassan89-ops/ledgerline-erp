@@ -183,10 +183,26 @@ def post_invoice(inv, user):
             whts[ln.withholding_tax][1] += ln.subtotal
         if inv.move_type == InvoiceType.IN_INVOICE and ln.purchase_line_id and ln.product and ln.product.is_stock:
             stock_specs.append((spec, ln))
+    # Item #11 -- Egypt only allows an input-VAT credit once the vendor's e-invoice is confirmed
+    # matched on the ETA portal (einvoice.services.fetch_received/signoff_match); at posting time
+    # that match essentially never exists yet (fetch_received only matches against bills already
+    # POSTED, so this very transaction can't have a match until after it commits). So every
+    # vendor document's input-VAT lines are parked in the unmatched-VAT suspense account instead
+    # of the real one, and released later once a Controller signs off. Exempt: customer
+    # documents, opening balances (predate the ETA requirement, like _three_way_match/
+    # validate_for_eta above), and vendors with no Egyptian tax number (ETA matching keys on
+    # partner__tax_number -- a foreign/import vendor can structurally never be matched, so
+    # withholding would trap their input VAT forever).
+    withhold_vat = not inv.is_customer and not inv.is_opening and bool(p.tax_number)
     for tax, (amount, base) in taxes.items():
         if amount:
             d, c = dc(amount)
-            specs.append(gl.LineSpec(account=tax.account, debit=c, credit=d, tax=tax,
+            account = tax.account
+            if withhold_vat and tax.account.account_type == "tax_input":
+                account = gl.require_account(gl.settings_for(company).vat_input_unmatched_account,
+                                             "unmatched input VAT")
+                inv.vat_input_withheld = True
+            specs.append(gl.LineSpec(account=account, debit=c, credit=d, tax=tax,
                                      tax_base=-base if inv.is_refund else base,
                                      description=f"{tax.name}"))
     # Withholding sits on the same side as the control account: a vendor bill credits WHT payable

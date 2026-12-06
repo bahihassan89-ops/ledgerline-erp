@@ -47,6 +47,11 @@ CHART = [
                 ("110402", "Advances to Suppliers", "دفعات مقدمة للموردين", "prepayment"),
                 ("110403", "Input VAT Recoverable", "ضريبة القيمة المضافة على المشتريات (مدخلات)", "tax_input", C),
                 ("110404", "Advance Income Tax Payments", "دفعات مقدمة من ضريبة الدخل", "current_asset"),
+                # Item #11 -- vendor-bill input VAT lands here instead of 110403 until a
+                # Controller signs off on the matching ETA e-invoice (apps.einvoice.services.
+                # signoff_match releases it from here into 110403).
+                ("110405", "Input VAT — Unmatched (Pending ETA Match)", "ضريبة مدخلات غير مطابقة (في انتظار مطابقة الفاتورة الإلكترونية)",
+                 "tax_input", C),
             ]),
         ]),
         ("12", "Non-Current Assets", "الأصول غير المتداولة", "group", [
@@ -242,5 +247,5 @@ DEFAULT_ACCOUNTS = {
     "asset_disposal_loss_account": "530104", "landed_cost_clearing_account": "210104",
     "wip_account": "110304", "labour_absorbed_account": "510203", "overhead_absorbed_account": "510204",
     "production_scrap_account": "510205", "subcontracting_clearing_account": "210105",
-    "cheque_bounce_fee_account": "520306",
+    "cheque_bounce_fee_account": "520306", "vat_input_unmatched_account": "110405",
 }

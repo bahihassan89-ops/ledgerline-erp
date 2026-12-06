@@ -10,6 +10,7 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import defaultdict
 from datetime import datetime, time, timedelta
 from datetime import timezone as dt_tz
 from decimal import Decimal
@@ -483,6 +484,58 @@ def fetch_received(company, transport=None, pages=5):
         if len(items) < 100:
             break
     return n
+
+
+@transaction.atomic
+def signoff_match(doc, user, bill_id=None):
+    """Item #11 -- a Controller reviews the candidate match fetch_received() established (or
+    links one manually, if auto-match missed it) and signs off. That releases the bill's
+    input VAT from the unmatched-VAT suspense account (see billing.services.post_invoice) into
+    the real input-VAT account -- recomputed from the bill's own lines rather than stored
+    anywhere, since the suspense amount is just "whatever the normal tax-line loop would have
+    posted to tax.account.\""""
+    from apps.billing.models import Invoice
+    from apps.ledger import services as gl
+
+    doc = EtaReceivedDocument.objects.select_for_update().get(pk=doc.pk)
+    if doc.signed_off_at:
+        raise BusinessError("This match was already signed off.", "already_signed_off")
+    if "einvoice.vendor_match.signoff" not in user.permissions_for(doc.company_id):
+        raise BusinessError("You are not allowed to sign off vendor e-invoice matches.", "forbidden")
+    if not doc.bill_id:
+        if not bill_id:
+            raise BusinessError("Link this document to a vendor bill before signing off.", "no_bill")
+        bill = Invoice.objects.select_for_update().get(pk=bill_id, company_id=doc.company_id,
+                                                       move_type="in_invoice", state="posted")
+        doc.bill = bill
+    else:
+        bill = Invoice.objects.select_for_update().get(pk=doc.bill_id)
+    if bill.vat_input_withheld:
+        taxes = defaultdict(Decimal)
+        for ln in bill.lines.select_related("tax"):
+            if ln.tax and ln.tax.account.account_type == "tax_input" and ln.tax_amount:
+                taxes[ln.tax] += ln.tax_amount
+        if taxes:
+            st = gl.settings_for(doc.company)
+            suspense = gl.require_account(st.vat_input_unmatched_account, "unmatched input VAT")
+            specs = []
+            for tax, amount in taxes.items():
+                specs.append(gl.LineSpec(account=tax.account, debit=amount, credit=ZERO, tax=tax,
+                                         description=f"Release withheld {tax.name} — {bill.number}"))
+                specs.append(gl.LineSpec(account=suspense, debit=ZERO, credit=amount, tax=tax,
+                                         description=f"Release withheld {tax.name} — {bill.number}"))
+            journal = gl.journal_for(doc.company, "general_journal", "general")
+            entry = gl.create_entry(doc.company, journal, timezone.localdate(), specs, user=user,
+                                    reference=bill.number,
+                                    narration=f"Input VAT released — ETA match signed off: {bill.number}",
+                                    source=("eta_match_signoff", doc.pk))
+            gl.post_entry(entry, user, allow_control=True)
+        bill.vat_input_withheld = False
+        bill.save(update_fields=["vat_input_withheld"])
+    doc.signed_off_by, doc.signed_off_at = user, timezone.now()
+    doc.save(update_fields=["bill", "signed_off_by", "signed_off_at"])
+    audit.record("eta_match_signoff", doc.bill, {"received_document": doc.pk, "uuid": doc.uuid})
+    return doc
 
 
 def overdue_documents(company):

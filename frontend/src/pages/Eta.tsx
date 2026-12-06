@@ -31,10 +31,13 @@ export default function Eta() {
           { key: 'uuid', title: 'UUID', render: (d) => d.url ? <a href={d.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="mono">{d.uuid.slice(0, 12)}…</a> : '—' }]} />
       </div>}
       {tab === 'received' && <div className="card">
-        <div className="toolbar"><span className="muted">Vendor e-invoices issued to your tax number. Unmatched ones may be missing bills — and input VAT is only deductible on valid e-invoices.</span><span style={{ flex: 1 }} />
+        <div className="toolbar"><span className="muted">Vendor e-invoices issued to your tax number. Unmatched ones may be missing bills — and input VAT is withheld until a Controller signs off on the match (item #11).</span><span style={{ flex: 1 }} />
           {can('einvoice.document.submit') && <button onClick={async () => { await run(() => post('/eta-documents/received/'), 'Fetched'); received.reload() }}>Fetch from ETA</button>}</div>
         <DataTable rows={received.data} empty="Nothing fetched yet." cols={[{ key: 'date', title: 'Date', render: (r) => fmtDate(r.date?.slice(0, 10)) }, { key: 'issuer_name', title: 'Vendor' }, { key: 'issuer_id', title: 'Tax no.' }, { key: 'internal_id', title: 'Vendor doc no.' },
-          { key: 'total', title: 'Total', num: true, render: (r) => money(r.total) }, { key: 'status', title: 'Status' }, { key: 'bill', title: 'Our bill', render: (r) => r.bill ? <span className="badge ok">{r.bill}</span> : <span className="badge warn">not recorded</span> }]} />
+          { key: 'total', title: 'Total', num: true, render: (r) => money(r.total) }, { key: 'status', title: 'Status' }, { key: 'bill', title: 'Our bill', render: (r) => r.bill ? <span className="badge ok">{r.bill}</span> : <span className="badge warn">not recorded</span> },
+          { key: 'vat', title: 'Input VAT', render: (r) => r.signed_off_at ? <span className="badge ok">signed off</span> : r.vat_withheld ? <span className="badge warn">withheld</span> : '—' },
+          { key: 'a', title: '', render: (r) => r.bill && !r.signed_off_at && can('einvoice.vendor_match.signoff') &&
+            <button className="sm" onClick={async () => { if (await run(() => post('/eta-documents/signoff/', { id: r.id }), 'Signed off — input VAT released')) received.reload() }}>Sign off</button> }]} />
       </div>}
       {tab === 'settings' && <EtaSettings />}
       {view && <EtaDoc doc={view} onClose={() => { setView(null); docs.reload() }} />}

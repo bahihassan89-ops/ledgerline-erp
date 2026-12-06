@@ -36,8 +36,34 @@ def test_vendor_bill_with_vat_and_withholding(eg):
     # 10,000 + 14% VAT − 3% WHT on the net = 11,100 payable to the vendor
     assert b.amount_tax == D(1400) and b.amount_wht == D(300) and b.amount_total == D(11100)
     t = tb(eg)
-    assert t["520203"] == D(10000) and t["110403"] == D(1400)
+    # Item #11: the vendor (eg.vendor) has a tax number, so the VAT lands in the unmatched-VAT
+    # suspense account (110405), not the real input-VAT account (110403), until a Controller
+    # signs off on the ETA e-invoice match -- see test_vendor_bill_vat_released_on_eta_signoff.
+    assert b.vat_input_withheld is True
+    assert t["520203"] == D(10000) and t.get("110403", 0) == 0 and t["110405"] == D(1400)
     assert t["210101"] == D(-11100) and t["210304"] == D(-300)
+
+
+def test_vendor_bill_vat_released_on_eta_signoff(eg):
+    from apps.einvoice import services as eta
+    from apps.einvoice.models import EtaReceivedDocument
+
+    b = bill(eg, 10000)
+    assert b.vat_input_withheld is True
+    doc = EtaReceivedDocument.objects.create(company=eg.c, uuid="u-1", internal_id=b.reference,
+                                             issuer_id=eg.vendor.tax_number, issuer_name=eg.vendor.name,
+                                             total=D(11400), bill=b)
+    with pytest.raises(BusinessError, match="not allowed"):
+        eta.signoff_match(doc, eg.accountant)  # no einvoice.vendor_match.signoff permission
+    doc = eta.signoff_match(doc, eg.cfo)  # CFO inherits Controller-level permissions
+    assert doc.signed_off_at is not None
+    b.refresh_from_db()
+    assert b.vat_input_withheld is False
+    t = tb(eg)
+    assert t["110403"] == D(1400) and t.get("110405", 0) == 0
+
+    with pytest.raises(BusinessError, match="already signed off"):
+        eta.signoff_match(doc, eg.cfo)
 
 
 def test_withholding_threshold(eg):

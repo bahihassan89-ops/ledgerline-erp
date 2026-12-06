@@ -84,6 +84,11 @@ class Invoice(CompanyScoped):
     return_to_stock = models.BooleanField(default=False)
     # Imported open item from the previous system (go-live). Not e-invoiced, no 3-way match.
     is_opening = models.BooleanField(default=False)
+    # Item #11 -- set when this vendor bill's input VAT was posted to the unmatched-VAT suspense
+    # account instead of the real input-VAT account, because no Controller-signed-off ETA
+    # e-invoice match existed yet at posting time. Cleared once einvoice.services.signoff_match
+    # releases it. See billing.services.post_invoice.
+    vat_input_withheld = models.BooleanField(default=False)
     posted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                   related_name="+")
     posted_at = models.DateTimeField(null=True, blank=True)
