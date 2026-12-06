@@ -66,7 +66,7 @@ export default function Assets() {
 
 function AssetForm({ initial, onClose, onSaved }: any) {
   const { can } = useAuth()
-  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', category: null, serial_number: '', location: '', custodian: '', cost_center: null, acquisition_date: today(), in_service_date: today(), depreciation_start: null, cost: '', salvage_value: '0', opening_accumulated: '0', useful_life_months: '', method: 'straight_line', declining_rate: '0', notes: '', state: 'draft', ...initial })
+  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', category: null, serial_number: '', location: '', custodian: '', cost_center: null, acquisition_date: today(), in_service_date: today(), depreciation_start: null, cost: '', salvage_value: '0', opening_accumulated: '0', useful_life_months: '', method: 'straight_line', declining_rate: '0', notes: '', state: 'draft', vat_suspended_amount: '0', vat_suspension_date: null, vat_suspension_expiry: null, ...initial })
   const sched = useFetch<any[]>(f.id && f.state !== 'draft' ? `/assets/${f.id}/schedule/` : null)
   const [disp, setDisp] = useState(false)
   const { run, busy } = useAction()
@@ -106,6 +106,14 @@ function AssetForm({ initial, onClose, onSaved }: any) {
           <Field label="Accumulated depreciation before go-live"><input className="num" value={f.opening_accumulated} onChange={(e) => set('opening_accumulated', e.target.value)} disabled={!draft} /></Field>
           <Field label="First month to depreciate here"><input type="date" value={f.depreciation_start || ''} onChange={(e) => set('depreciation_start', e.target.value || null)} disabled={!draft} /></Field>
         </div></details>
+      <details><summary className="muted">VAT suspension (Law 149/2026 — qualifying production machinery, equipment, medical devices)</summary>
+        <div className="grid form" style={{ marginTop: 10 }}>
+          <Field label="VAT suspended" hint="0 = ordinary VAT treatment, not suspended"><input className="num" value={f.vat_suspended_amount} onChange={(e) => set('vat_suspended_amount', e.target.value)} /></Field>
+          <Field label="Suspension date"><input type="date" value={f.vat_suspension_date || ''} onChange={(e) => set('vat_suspension_date', e.target.value || null)} /></Field>
+          <Field label="Extended until" hint="One year from the suspension date, extendable up to three"><input type="date" value={f.vat_suspension_expiry || ''} onChange={(e) => set('vat_suspension_expiry', e.target.value || null)} /></Field>
+        </div>
+        {num(f.vat_suspended_amount) > 0 && <div className="alert warn">Disposing of this asset within five years of its acquisition date claws the suspended VAT back — a Financial Controller must confirm that disposal.</div>}
+        </details>
       {sched.data && <div className="card"><div className="card-head"><h3>Depreciation schedule</h3><span className="muted">NBV {money(f.net_book_value)}</span></div>
         <div style={{ maxHeight: 260, overflow: 'auto' }}><DataTable rows={sched.data} cols={[{ key: 'date', title: 'Month', render: (l) => fmtDate(l.date) }, { key: 'amount', title: 'Depreciation', num: true, render: (l) => money(l.amount) }, { key: 'posted', title: 'Status', render: (l) => l.posted ? <span className="badge ok">{l.entry_number}</span> : <span className="badge">planned</span> }]} /></div></div>}
       {f.id && <Attachments type="assets.asset" id={f.id} canEdit={can('assets.asset.manage')} />}

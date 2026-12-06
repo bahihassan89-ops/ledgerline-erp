@@ -1,3 +1,5 @@
+import calendar
+
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -46,7 +48,8 @@ class AssetSerializer(CompanyScopedSerializer):
                   "custodian", "cost_center", "acquisition_date", "in_service_date", "depreciation_start", "cost",
                   "salvage_value", "opening_accumulated", "useful_life_months", "method", "declining_rate", "state",
                   "accumulated", "net_book_value", "bill_line", "bill_number", "sale_invoice", "sale_invoice_number",
-                  "sale_invoice_state", "disposal_date", "disposal_proceeds", "disposal_entry", "notes"]
+                  "sale_invoice_state", "disposal_date", "disposal_proceeds", "disposal_entry",
+                  "vat_suspended_amount", "vat_suspension_date", "vat_suspension_expiry", "notes"]
         read_only_fields = ["state", "bill_line", "sale_invoice", "disposal_date", "disposal_proceeds",
                            "disposal_entry"]
 
@@ -62,6 +65,20 @@ class AssetSerializer(CompanyScopedSerializer):
             attrs.setdefault("useful_life_months", cat.useful_life_months)
             attrs.setdefault("method", cat.method)
             attrs.setdefault("declining_rate", cat.declining_rate)
+        # Item #18 -- Law 149/2026: VAT suspension on qualifying machinery runs one year from the
+        # suspension date, extendable but never beyond three years total.
+        amount = attrs.get("vat_suspended_amount", getattr(self.instance, "vat_suspended_amount", None))
+        susp_date = attrs.get("vat_suspension_date", getattr(self.instance, "vat_suspension_date", None))
+        expiry = attrs.get("vat_suspension_expiry", getattr(self.instance, "vat_suspension_expiry", None))
+        if amount:
+            if not susp_date:
+                raise serializers.ValidationError(
+                    {"vat_suspension_date": "Required when a VAT-suspended amount is recorded."})
+            y = susp_date.year + 3
+            max_expiry = susp_date.replace(year=y, day=min(susp_date.day, calendar.monthrange(y, susp_date.month)[1]))
+            if expiry and expiry > max_expiry:
+                raise serializers.ValidationError(
+                    {"vat_suspension_expiry": "A VAT suspension cannot be extended beyond three years."})
         return attrs
 
 

@@ -81,6 +81,15 @@ class Asset(CompanyScoped):
                                      related_name="+")
     disposal_date = models.DateField(null=True, blank=True)
     disposal_proceeds = models.DecimalField(**MONEY)
+    # Item #18 -- Law 149/2026: input VAT on qualifying production machinery/equipment/medical
+    # devices can be suspended (not paid/claimed) for one year, extendable to three; if the asset
+    # is disposed of within five years of acquisition, the suspended VAT is clawed back. 0 =
+    # ordinary VAT treatment (not suspended) -- see services.check_vat_suspension_clawback, called
+    # from dispose().
+    vat_suspended_amount = models.DecimalField(**MONEY)
+    vat_suspension_date = models.DateField(null=True, blank=True)
+    vat_suspension_expiry = models.DateField(null=True, blank=True,
+                                              help_text="One year from suspension, extendable up to three")
     disposal_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
                                        related_name="+")
     notes = models.TextField(blank=True)

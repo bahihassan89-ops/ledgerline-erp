@@ -200,6 +200,25 @@ def create_disposal_invoice(asset, on_date, partner, product, tax, proceeds, use
     return inv
 
 
+def check_vat_suspension_clawback(asset, on_date, user):
+    """Item #18 -- Law 149/2026: VAT suspended on qualifying production machinery/equipment/
+    medical devices is clawed back if the asset is disposed of within five years of acquisition.
+    A Financial Controller (level 4+) -- same convention as billing.services._three_way_match's
+    price-tolerance check and ledger.services.check_overdraft's "block" tier -- can still confirm
+    the disposal; everyone else is blocked so the clawback filing with the tax authority isn't
+    missed."""
+    if not asset.vat_suspended_amount:
+        return
+    a = asset.acquisition_date
+    y = a.year + 5
+    five_years = a.replace(year=y, day=min(a.day, calendar.monthrange(y, a.month)[1]))
+    if on_date < five_years and user.level_for(asset.company_id) < 4:
+        raise BusinessError(
+            f"{asset.code} had {asset.vat_suspended_amount:,.2f} of VAT suspended under Law 149/2026 on "
+            f"{asset.vat_suspension_date}; disposing of it before {five_years} claws that VAT back. A "
+            "Financial Controller (level 4+) must confirm this disposal.", "vat_suspension_clawback")
+
+
 @transaction.atomic
 def dispose(asset, on_date, proceeds, proceeds_account, user, reason=""):
     """Sale or scrapping. Depreciation is posted up to the disposal date first.
@@ -240,6 +259,7 @@ def dispose(asset, on_date, proceeds, proceeds_account, user, reason=""):
     elif proceeds and (proceeds_account is None or proceeds_account.reconcilable or proceeds_account.is_group):
         raise BusinessError("Choose a bank, cash or other-receivable account for the proceeds "
                             "(invoice the buyer separately if needed).", "invalid_account")
+    check_vat_suspension_clawback(asset, on_date, user)
     run_depreciation(company, on_date, user, assets=[asset])
     asset.lines.filter(posted=False).delete()
     cat = asset.category
@@ -317,7 +337,9 @@ def register(company, as_of):
         rows.append({"id": a.pk, "code": a.code, "name": a.name, "name_ar": a.name_ar, "category": a.category.name,
                      "in_service_date": a.in_service_date, "cost": str(a.cost), "accumulated": str(acc),
                      "net_book_value": str(a.cost - acc), "state": a.state, "method": a.method,
-                     "useful_life_months": a.useful_life_months, "location": a.location, "custodian": a.custodian})
+                     "useful_life_months": a.useful_life_months, "location": a.location, "custodian": a.custodian,
+                     "vat_suspended_amount": str(a.vat_suspended_amount),
+                     "vat_suspension_expiry": a.vat_suspension_expiry})
         totals["cost"] += a.cost
         totals["accumulated"] += acc
     # Reconcile with the GL

@@ -14,7 +14,7 @@ def _item(key, title, status, detail, count=None, link=None):
 
 
 def run(company, period):
-    from apps.assets.models import DepreciationLine
+    from apps.assets.models import Asset, DepreciationLine
     from apps.assets.services import unregistered_capex
     from apps.banking.models import BankStatement, BankStatementLine
     from apps.billing.models import Invoice, Payment
@@ -50,6 +50,15 @@ def run(company, period):
     out.append(_item("capex", "Fixed-asset purchases registered in the asset register",
                      "ok" if not capex else "warn", f"{capex} bill lines on fixed-asset accounts without an asset",
                      capex, "/assets"))
+    # Item #18 -- Law 149/2026: a VAT suspension on qualifying machinery runs one year, extendable
+    # to three; this flags one that lapsed without an extension (or without disposal/clawback) so
+    # it doesn't go unnoticed. Non-blocking -- it's a filing/renewal action, not a books error.
+    vat_susp = Asset.objects.filter(company=company, state="running", vat_suspended_amount__gt=0,
+                                    vat_suspension_expiry__lt=end).count()
+    out.append(_item("vat_suspension", "VAT suspensions (Law 149/2026) still in date or renewed",
+                     "ok" if not vat_susp else "warn",
+                     f"{vat_susp} asset(s) with a VAT suspension that expired without an extension", vat_susp,
+                     "/assets"))
     banks = Journal.objects.filter(company=company, type="bank", active=True)
     missing, unmatched = [], 0
     for j in banks:

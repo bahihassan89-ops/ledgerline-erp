@@ -1,4 +1,5 @@
 """Accounts receivable / payable: invoices, bills, credit notes, payments, allocations."""
+from calendar import monthrange
 from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
@@ -1108,6 +1109,55 @@ def withholding_report(company, date_from, date_to, scope="purchase"):
                                         "corporate income tax."}
 
 
+def _vat_net(company, date_from, date_to):
+    """Net VAT (output - input, Dr/Cr sign: positive = payable) for a date range -- the same
+    per-tax-code aggregate vat_return builds rows from, but totals only. Used to look back at
+    prior months for the refund-eligibility check below without re-building row detail nobody
+    asked for."""
+    from apps.ledger.models import Tax
+    net = ZERO
+    for scope, types in (("sale", ("out_invoice", "out_refund")), ("purchase", ("in_invoice", "in_refund"))):
+        sign = 1 if scope == "sale" else -1
+        for tax in Tax.objects.filter(company=company, scope=scope, kind="vat"):
+            for ln in InvoiceLine.objects.filter(invoice__company=company, invoice__state=DocState.POSTED,
+                                                 invoice__move_type__in=types, invoice__date__gte=date_from,
+                                                 invoice__date__lte=date_to, tax=tax).select_related("invoice"):
+                s = -1 if ln.invoice.is_refund else 1
+                net += sign * s * gl.to_base(company, ln.tax_amount, ln.invoice.rate)
+    return net
+
+
+def vat_credit_refund_status(company, date_from, date_to, lookback_months=6):
+    """Item #19 (Law 149/2026, FC review Section 10): a VAT credit balance outstanding for more
+    than four *consecutive* (monthly) periods becomes refundable rather than merely carried
+    forward. Only meaningful when [date_from, date_to] is exactly one calendar month -- the
+    cadence the return is actually filed at (see vat_return's own note) -- so a custom multi-month
+    range returns None rather than a misleading answer. Walks back from that month counting the
+    unbroken credit streak (capped at `lookback_months` so a company that's been in credit for
+    years doesn't trigger unbounded queries); eligible once that streak reaches 4. The executive
+    regulations for the refund claim process itself hadn't been issued as of this law's
+    drafting -- so this flags eligibility for the accountant to act on, it doesn't file anything."""
+    if date_from.day != 1 or date_to != date_from.replace(day=monthrange(date_from.year, date_from.month)[1]):
+        return None
+    streak, history, d = 0, [], date_from
+    for _ in range(lookback_months):
+        m_end = d.replace(day=monthrange(d.year, d.month)[1])
+        net = _vat_net(company, d, m_end)
+        history.append({"month": d.strftime("%Y-%m"), "net_vat": str(net),
+                        "position": "payable" if net >= 0 else "credit"})
+        if net >= 0:
+            break
+        streak += 1
+        d = (d.replace(day=1) - timedelta(days=1)).replace(day=1)
+    history.reverse()
+    return {"consecutive_credit_months": streak, "refund_eligible": streak >= 4, "history": history,
+            "note": ("Four or more consecutive months in VAT credit: this balance is refundable, not just "
+                     "carried forward. The executive regulations for the claim process hadn't been issued "
+                     "as of this law's drafting -- confirm the current filing procedure with your tax advisor.")
+            if streak >= 4 else
+            f"{streak} consecutive month(s) in VAT credit so far; refundable once this reaches 4."}
+
+
 def vat_return(company, date_from, date_to):
     """Egyptian VAT return (Law 67/2016) working paper: sales and purchases by tax rate/type."""
     from apps.ledger.models import Tax
@@ -1132,5 +1182,6 @@ def vat_return(company, date_from, date_to):
     return {"date_from": date_from, "date_to": date_to, "rows": rows, "output_vat": str(totals["output"]),
             "input_vat": str(totals["input"]), "net_vat": str(net),
             "position": "payable" if net >= 0 else "credit carried forward",
+            "refund_status": vat_credit_refund_status(company, date_from, date_to),
             "note": "Monthly return. Input VAT is deductible only with a valid tax invoice (e-invoice on ETA). "
                     "Verify the filing deadline and form with your tax advisor."}

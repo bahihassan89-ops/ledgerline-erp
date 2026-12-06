@@ -138,6 +138,9 @@ function Report({ r, d, onDrill }: { r: string; d: any; onDrill: (id: number) =>
         <tbody>{d.rows.map((x: any) => <tr key={x.code}><td>{x.scope === 'sale' ? 'Sales (output)' : 'Purchases (input)'}</td><td>{x.name}</td><td className="mono">{x.eta}</td><td className="num">{num(x.rate)}%</td><td className="num">{M(x.base)}</td><td className="num">{M(x.tax)}</td></tr>)}</tbody>
         <tfoot><tr><td colSpan={5}>Output VAT</td><td className="num">{M(d.output_vat)}</td></tr><tr><td colSpan={5}>Input VAT</td><td className="num">({M(d.input_vat)})</td></tr><tr><td colSpan={5}>Net VAT {d.position}</td><td className="num">{M(d.net_vat)}</td></tr></tfoot></table>
       <p className="muted">{d.note}</p>
+      {d.refund_status && <div className={`alert ${d.refund_status.refund_eligible ? 'ok' : 'info'}`} style={{ marginTop: 10 }}>
+        {d.refund_status.refund_eligible ? '✓ ' : ''}{d.refund_status.note}
+      </div>}
     </>
   }
   if (r === 'withholding' || r === 'withholding-customers') {

@@ -129,6 +129,57 @@ def test_vat_return(eg):
     assert D(vr["output_vat"]) == D(1400) and D(vr["input_vat"]) == D(700) and D(vr["net_vat"]) == D(700)
 
 
+# ------------------------------------------------------------------ VAT credit refund (item #19, Law 149/2026)
+
+def _vendor_bill(eg, amount, day):
+    b = Invoice.objects.create(company=eg.c, move_type="in_invoice", partner=eg.vendor, currency_id="EGP",
+                               date=eg.d(*day))
+    InvoiceLine.objects.create(invoice=b, description="Maintenance", account=eg.A["520203"], quantity=1,
+                               unit_price=amount, tax=eg.T["VAT14-P"])
+    return billing.post_invoice(b, eg.accountant)
+
+
+def _customer_sale(eg, amount, day):
+    inv = Invoice.objects.create(company=eg.c, move_type="out_invoice", partner=eg.customer, currency_id="EGP",
+                                 date=eg.d(*day))
+    InvoiceLine.objects.create(invoice=inv, product=eg.service, description="Consulting",
+                               account=eg.A["410102"], quantity=1, unit_price=amount, tax=eg.T["VAT14-S"])
+    return billing.post_invoice(inv, eg.accountant)
+
+
+def test_vat_credit_refund_eligible_after_four_consecutive_months(eg):
+    for m in (1, 2, 3, 4):
+        _vendor_bill(eg, 5000, (m, 10))
+    vr = billing.vat_return(eg.c, eg.d(4, 1), eg.d(4, 30))
+    assert D(vr["net_vat"]) < 0
+    assert vr["refund_status"]["refund_eligible"] is True
+    assert vr["refund_status"]["consecutive_credit_months"] == 4
+
+
+def test_vat_credit_refund_not_yet_eligible_before_four_months(eg):
+    for m in (2, 3):
+        _vendor_bill(eg, 5000, (m, 10))
+    vr = billing.vat_return(eg.c, eg.d(3, 1), eg.d(3, 31))
+    assert vr["refund_status"]["refund_eligible"] is False
+    assert vr["refund_status"]["consecutive_credit_months"] == 2
+
+
+def test_vat_credit_refund_streak_breaks_on_a_payable_month(eg):
+    _vendor_bill(eg, 5000, (1, 10))
+    _vendor_bill(eg, 5000, (2, 10))
+    _customer_sale(eg, 100000, (3, 10))  # enough output VAT to flip March to a payable position
+    _vendor_bill(eg, 5000, (4, 10))
+    vr = billing.vat_return(eg.c, eg.d(4, 1), eg.d(4, 30))
+    assert vr["refund_status"]["refund_eligible"] is False
+    assert vr["refund_status"]["consecutive_credit_months"] == 1
+
+
+def test_vat_credit_refund_status_none_for_a_custom_date_range(eg):
+    _vendor_bill(eg, 5000, (1, 10))
+    vr = billing.vat_return(eg.c, eg.d(1, 1), eg.d(2, 28))
+    assert vr["refund_status"] is None
+
+
 def test_wrong_tax_scope_rejected(eg):
     inv = invoice(eg, eg.service, 1, 100)
     ln = inv.lines.first()

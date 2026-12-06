@@ -286,6 +286,59 @@ def test_asset_disposal_invoice_rejects_second_invoice_and_proceeds_mismatch(eg)
         fa.dispose(a, eg.d(7, 31), D(99999), None, eg.cfo)  # doesn't match the posted invoice's line
 
 
+# ------------------------------------------------------------------ VAT suspension clawback (item #18, Law 149/2026)
+
+def test_vat_suspension_blocks_early_disposal_unless_controller_overrides(eg):
+    cat = AssetCategory.objects.get(company=eg.c, name="Computers & IT")
+    a = Asset.objects.create(company=eg.c, code="FA20", name="CNC Machine", category=cat, acquisition_date=eg.d(1, 10),
+                             in_service_date=eg.d(1, 10), cost=D(100000), useful_life_months=60, method="straight_line",
+                             vat_suspended_amount=D(5000), vat_suspension_date=eg.d(1, 10))
+    fa.confirm(a, eg.cfo)
+    with pytest.raises(BusinessError) as ei:
+        fa.dispose(a, eg.d(6, 30), D(90000), eg.A["110110"], eg.accountant)
+    assert ei.value.code == "vat_suspension_clawback"
+    a.refresh_from_db()
+    assert a.state == "running"
+    fa.dispose(a, eg.d(6, 30), D(90000), eg.A["110110"], eg.cfo)
+    a.refresh_from_db()
+    assert a.state == "disposed"
+
+
+def test_vat_suspension_clawback_does_not_apply_after_five_years(eg):
+    # acquisition_date is set years before in_service_date/depreciation (this system's one fiscal
+    # year only covers "this year") precisely so the five-year clock has already run out by a
+    # disposal date still inside it -- a go-live asset bought long ago is a realistic case of this.
+    cat = AssetCategory.objects.get(company=eg.c, name="Computers & IT")
+    a = Asset.objects.create(company=eg.c, code="FA21", name="Press", category=cat,
+                             acquisition_date=eg.d(1, 10).replace(year=eg.d(1, 10).year - 6),
+                             in_service_date=eg.d(1, 10), cost=D(60000), useful_life_months=60, method="straight_line",
+                             vat_suspended_amount=D(3000), vat_suspension_date=eg.d(1, 10))
+    fa.confirm(a, eg.cfo)
+    fa.dispose(a, eg.d(6, 30), D(0), None, eg.accountant)  # no override needed -- the five years have passed
+    a.refresh_from_db()
+    assert a.state == "disposed"
+
+
+def test_vat_suspension_extension_capped_at_three_years(eg):
+    from apps.assets.api import AssetSerializer
+    cat = AssetCategory.objects.get(company=eg.c, name="Computers & IT")
+    a = Asset.objects.create(company=eg.c, code="FA22", name="Lathe", category=cat, acquisition_date=eg.d(1, 10),
+                             in_service_date=eg.d(1, 10), cost=D(50000), useful_life_months=60, method="straight_line")
+    susp_date = eg.d(1, 10)
+    s = AssetSerializer(a, data={"vat_suspended_amount": "2500", "vat_suspension_date": str(susp_date),
+                                 "vat_suspension_expiry": str(susp_date.replace(year=susp_date.year + 4))},
+                        partial=True, context={})
+    assert not s.is_valid()
+    assert "vat_suspension_expiry" in s.errors
+    s2 = AssetSerializer(a, data={"vat_suspended_amount": "2500", "vat_suspension_date": str(susp_date),
+                                  "vat_suspension_expiry": str(susp_date.replace(year=susp_date.year + 2))},
+                         partial=True, context={})
+    assert s2.is_valid(), s2.errors
+    s3 = AssetSerializer(a, data={"vat_suspended_amount": "2500"}, partial=True, context={})
+    assert not s3.is_valid()
+    assert "vat_suspension_date" in s3.errors
+
+
 def test_declining_balance_reaches_salvage(eg):
     cat = AssetCategory.objects.get(company=eg.c, name="Motor Vehicles")
     a = Asset.objects.create(company=eg.c, code="FA2", name="Truck", category=cat, acquisition_date=eg.d(1, 1),
