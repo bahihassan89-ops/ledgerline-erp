@@ -264,6 +264,18 @@ def setup(company, vat, year, egypt=None):
     ProductCategory.objects.get_or_create(company=company, name="Raw Materials", defaults=dict(
         cost_method="average", inventory_account=acc["110302"], cogs_account=acc["510101"],
         income_account=acc["410101"], expense_account=acc["520301"]))
+    # Item #27 (FC's Section 2 review): "inventory split into raw materials, work in progress and
+    # finished goods from day one -- several of our industrial companies currently use a single
+    # balance." Raw materials and WIP already have their own accounts/categories (above, and
+    # AccountingSettings.wip_account used throughout apps.manufacturing.services); this is the
+    # third leg -- a manufactured item's own category, distinct from "Merchandise" (which is for
+    # goods bought in for resale, not made). It shares 110301 with Merchandise (the account is
+    # named "Finished Goods / Merchandise" precisely because both are stock ready to sell, only
+    # how it got there differs) -- the split the FC actually asked for is RM/WIP/FG, not
+    # FG-vs-Merchandise, which this account's own name already treats as one line.
+    ProductCategory.objects.get_or_create(company=company, name="Finished Goods", defaults=dict(
+        cost_method="average", inventory_account=acc["110301"], cogs_account=acc["510101"],
+        income_account=acc["410101"], expense_account=acc["520301"]))
     ProductCategory.objects.get_or_create(company=company, name="Services", defaults=dict(
         cost_method="average", income_account=acc["410102"], expense_account=acc["520303"]))
     from apps.assets.services import ensure_default_categories

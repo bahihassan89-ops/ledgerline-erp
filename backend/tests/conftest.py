@@ -104,6 +104,7 @@ def eg(db):
     e.fifo = ProductCategory.objects.get(company=c, cost_method="fifo")
     e.avg = ProductCategory.objects.get(company=c, name__startswith="Merchandise (Average")
     e.raw = ProductCategory.objects.get(company=c, name="Raw Materials")
+    e.fg = ProductCategory.objects.get(company=c, name="Finished Goods")
     e.svc_cat = ProductCategory.objects.get(company=c, name="Services")
     e.cfo = make_user(c, "eg_cfo", "CFO / Finance Director")
     e.accountant = make_user(c, "eg_acc", "Accountant")
