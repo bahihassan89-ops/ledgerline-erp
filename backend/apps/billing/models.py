@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import MONEY, QTY, RATE, CompanyScoped, CostCenter, Currency
+from apps.core.models import MONEY, QTY, RATE, CompanyScoped, CostCenter, Currency, Project
 from apps.core.signals import audited
 
 
@@ -133,6 +133,7 @@ class InvoiceLine(models.Model):
     wht_amount = models.DecimalField(**MONEY)
     total = models.DecimalField(**MONEY)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     sales_line = models.ForeignKey("sales.SalesOrderLine", null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="invoice_lines")
     purchase_line = models.ForeignKey("purchasing.PurchaseOrderLine", null=True, blank=True,

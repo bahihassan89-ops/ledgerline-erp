@@ -17,7 +17,7 @@ class InvoiceLineSerializer(CompanyScopedSerializer):
         model = InvoiceLine
         fields = ["id", "product", "description", "account", "account_code", "quantity", "unit_price",
                   "discount_pct", "tax", "withholding_tax", "subtotal", "tax_amount", "wht_amount", "total",
-                  "cost_center", "sales_line", "purchase_line"]
+                  "cost_center", "project", "sales_line", "purchase_line"]
         read_only_fields = ["subtotal", "tax_amount", "wht_amount", "total", "sales_line", "purchase_line"]
 
     def validate(self, attrs):
