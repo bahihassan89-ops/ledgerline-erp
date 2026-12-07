@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { background: #fff; color: #111; font-size: 12.5px; font-family: "DejaVu Sans", Arial, sans-serif; margin: 0; }
+  .ar { direction: rtl; font-family: "Amiri", "DejaVu Sans", sans-serif; }
+  .ph { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #111; padding-bottom: 12px; }
+  .ph h1 { font-size: 22px; margin: 0; }
+  .right { text-align: right; }
+  .two { display: flex; gap: 24px; margin: 16px 0; }
+  .two > div { flex: 1; }
+  .box { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; }
+  .box h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; color: #555; display: flex; justify-content: space-between; }
+  .box2 { display: flex; gap: 12px; justify-content: space-between; }
+  table.p { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  table.p th { background: #f0f0f0; text-align: left; font-size: 11px; padding: 6px; border: 1px solid #ccc; }
+  table.p td { padding: 6px; border: 1px solid #ddd; vertical-align: top; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sku { color: #666; font-size: 11px; }
+  .tot { width: 340px; margin-left: auto; margin-top: 10px; }
+  .tot td { padding: 4px 6px; }
+  .tot tr.g td { font-weight: 700; border-top: 2px solid #111; font-size: 14px; }
+  .foot { margin-top: 28px; display: flex; gap: 24px; font-size: 11px; }
+  .foot > div { flex: 1; }
+  .sig { border-top: 1px solid #999; padding-top: 4px; margin-top: 40px; }
+  .gen { margin-top: 16px; font-size: 10px; color: #777; }
+</style>
+</head>
+<body>
+  <div class="ph">
+    <div>
+      <h1>{{ company.legal_name|default:company.name }}</h1>
+      {% if company.name_ar %}<div class="ar" style="font-size:16px;font-weight:600">{{ company.name_ar }}</div>{% endif %}
+      <div>{{ company.address }}</div>
+      <div>Tax reg. no. / رقم التسجيل الضريبي: <b>{{ company.tax_number }}</b></div>
+      {% if company.registration_number %}<div>Commercial reg. / السجل التجاري: {{ company.registration_number }}</div>{% endif %}
+      {% if company.tax_office %}<div>Tax office / المأمورية: {{ company.tax_office }}</div>{% endif %}
+    </div>
+    <div class="right">
+      <h1>{{ title_en }}</h1>
+      <div class="ar" style="font-size:18px;font-weight:700">{{ title_ar }}</div>
+      <div style="margin-top:6px">No. / رقم: <b>{{ doc_number }}</b></div>
+      <div>Date / التاريخ: {{ date }}</div>
+      {% if due_date %}<div>Due / الاستحقاق: {{ due_date }}</div>{% endif %}
+      {% if reference %}<div>Reference / المرجع: {{ reference }}</div>{% endif %}
+      {% if origin_number %}<div>Ref. invoice: {{ origin_number }}</div>{% endif %}
+    </div>
+  </div>
+  <div class="two">
+    <div class="box">
+      <h4><span>{{ partner_label_en }}</span><span class="ar">{{ partner_label_ar }}</span></h4>
+      <b>{{ partner.name }}</b>{% if partner.name_ar %}<div class="ar">{{ partner.name_ar }}</div>{% endif %}
+      <div>{{ partner_address }}</div>
+      {% if partner.tax_number %}<div>Tax reg. no.: {{ partner.tax_number }}</div>{% endif %}
+      {% if partner.national_id %}<div>National ID: {{ partner.national_id }}</div>{% endif %}
+    </div>
+    <div class="box box2">
+      <div>
+        <h4>Currency / العملة</h4>{{ currency }}{% if rate %}<div>Rate: {{ rate }}</div>{% endif %}
+        {% if eta %}<h4 style="margin-top:8px">ETA e-invoice</h4><div style="font-size:10px;word-break:break-all">UUID: {{ eta.uuid }}</div><div>Status: {{ eta.state }}</div>{% endif %}
+      </div>
+      {% if qr_data_uri %}<img src="{{ qr_data_uri }}" width="110" height="110" alt="ETA QR">{% endif %}
+    </div>
+  </div>
+  <table class="p"><thead><tr><th>#</th><th>Description / البيان</th><th class="n">Qty / الكمية</th><th class="n">Unit price / السعر</th><th class="n">Disc %</th><th class="n">VAT</th><th class="n">Net / الصافي</th></tr></thead>
+    <tbody>
+    {% for l in lines %}
+      <tr><td>{{ l.idx }}</td><td>{{ l.description }}{% if l.sku %}<div class="sku">{{ l.sku }}</div>{% endif %}</td>
+        <td class="n">{{ l.quantity }}</td><td class="n">{{ l.unit_price }}</td><td class="n">{{ l.discount_pct }}</td><td class="n">{{ l.tax_amount }}</td><td class="n">{{ l.subtotal }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+  <table class="tot"><tbody>
+    <tr><td>Subtotal / الإجمالي قبل الضريبة</td><td class="n">{{ amount_untaxed }}</td></tr>
+    <tr><td>VAT / ضريبة القيمة المضافة</td><td class="n">{{ amount_tax }}</td></tr>
+    {% if amount_wht %}<tr><td>Withholding tax / ضريبة الخصم والإضافة</td><td class="n">({{ amount_wht }})</td></tr>{% endif %}
+    <tr class="g"><td>Total / الإجمالي</td><td class="n">{{ amount_total }}</td></tr>
+    {% if amount_residual %}<tr><td>Amount due / المستحق</td><td class="n">{{ amount_residual }}</td></tr>{% endif %}
+  </tbody></table>
+  {% if notes %}<p style="margin-top:12px">{{ notes }}</p>{% endif %}
+  <div class="foot"><div class="sig">Prepared by / إعداد</div><div class="sig">Approved by / اعتماد</div><div class="sig">Received by / استلام</div></div>
+  <p class="gen">{{ company.name }} · generated {{ generated_at }}</p>
+</body>
+</html>

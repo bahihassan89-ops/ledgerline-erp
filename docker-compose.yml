@@ -17,6 +17,12 @@ x-app-env: &env
   ERP_WEBPUSH_PUBLIC_KEY: ${ERP_WEBPUSH_PUBLIC_KEY:-}
   ERP_WEBPUSH_PRIVATE_KEY: ${ERP_WEBPUSH_PRIVATE_KEY:-}
   ERP_WEBPUSH_CONTACT_EMAIL: ${ERP_WEBPUSH_CONTACT_EMAIL:-admin@example.com}
+  ERP_EMAIL_HOST: ${ERP_EMAIL_HOST:-localhost}
+  ERP_EMAIL_PORT: ${ERP_EMAIL_PORT:-587}
+  ERP_EMAIL_HOST_USER: ${ERP_EMAIL_HOST_USER:-}
+  ERP_EMAIL_HOST_PASSWORD: ${ERP_EMAIL_HOST_PASSWORD:-}
+  ERP_EMAIL_USE_TLS: ${ERP_EMAIL_USE_TLS:-1}
+  ERP_EMAIL_FROM: ${ERP_EMAIL_FROM:-no-reply@example.com}
   ERP_SENTRY_DSN: ${ERP_SENTRY_DSN:-}             # unset = error tracking disabled (see docs/OPERATIONS.md)
   ERP_SENTRY_TRACES_SAMPLE_RATE: ${ERP_SENTRY_TRACES_SAMPLE_RATE:-0}
   ERP_RELEASE: ${ERP_RELEASE:-}
@@ -68,6 +74,10 @@ services:
   webhooks:
     <<: *worker
     command: python manage.py deliver_webhooks --loop
+
+  emailer:
+    <<: *worker
+    command: python manage.py send_pending_emails --loop
 
   eta:
     <<: *worker

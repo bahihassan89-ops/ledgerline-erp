@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.purchasing",
     "apps.approvals",
     "apps.integrations",
+    "apps.messaging",
     "apps.assets",
     "apps.einvoice",
     "apps.banking",
@@ -238,6 +239,21 @@ WEBPUSH_PUBLIC_KEY = env("ERP_WEBPUSH_PUBLIC_KEY", "")
 WEBPUSH_PRIVATE_KEY = env("ERP_WEBPUSH_PRIVATE_KEY", "")
 WEBPUSH_CONTACT_EMAIL = env("ERP_WEBPUSH_CONTACT_EMAIL", "admin@example.com")
 
+# --- Outbound email (invoice/statement sending, item: email sending) -------
+# Console backend in dev/test (prints to stdout, nothing to configure); SMTP in prod. Actual
+# delivery happens in apps.messaging's send_pending_emails worker, not synchronously in a request.
+EMAIL_BACKEND = env("ERP_EMAIL_BACKEND",
+                     "django.core.mail.backends.smtp.EmailBackend" if ERP_ENV == "prod"
+                     else "django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = env("ERP_EMAIL_HOST", "localhost")
+EMAIL_PORT = int(env("ERP_EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("ERP_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("ERP_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("ERP_EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("ERP_EMAIL_USE_SSL", False)
+EMAIL_TIMEOUT = int(env("ERP_EMAIL_TIMEOUT", "30"))
+DEFAULT_FROM_EMAIL = env("ERP_EMAIL_FROM", "no-reply@example.com")
+
 # --- CORS / CSRF / transport ---------------------------------------------
 CORS_ALLOWED_ORIGINS = env_list("ERP_CORS_ORIGINS", "http://localhost:5173")
 CORS_ALLOW_HEADERS = ["authorization", "content-type", "x-company", "x-request-id", "idempotency-key"]
@@ -269,6 +285,8 @@ if ERP_ENV == "prod":
     if ERP_MFA_REQUIRED_LEVEL > 5:
         raise RuntimeError("ERP_MFA_REQUIRED_LEVEL disables MFA entirely (dev/test default) -- "
                             "it must be left unset or set to 1-5 in production")
+    if EMAIL_BACKEND.endswith("smtp.EmailBackend") and not EMAIL_HOST_USER:
+        raise RuntimeError("ERP_EMAIL_HOST_USER must be set in production (SMTP backend is in use)")
 
 LOGGING = {
     "version": 1,

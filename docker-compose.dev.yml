@@ -1,0 +1,22 @@
+# docker-compose.dev.yml -- NOT loaded automatically. For local/dev testing only:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+# Never deployed to production: install.sh only ever runs `docker compose up` (no -f flags), so
+# this file is never picked up there. Adds Mailpit (an SMTP catcher + web UI at :8025) so emailed
+# invoices/statements can be inspected locally without a real mail provider.
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025"]
+    restart: unless-stopped
+
+  backend:
+    environment:
+      ERP_EMAIL_HOST: mailpit
+      ERP_EMAIL_PORT: "1025"
+      ERP_EMAIL_USE_TLS: "0"
+
+  emailer:
+    environment:
+      ERP_EMAIL_HOST: mailpit
+      ERP_EMAIL_PORT: "1025"
+      ERP_EMAIL_USE_TLS: "0"

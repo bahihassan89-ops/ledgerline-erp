@@ -84,6 +84,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
   const [showEntry, setShowEntry] = useState(false)
   const [pay, setPay] = useState(false)
   const [refund, setRefund] = useState(false)
+  const [email, setEmail] = useState(false)
   const { run, busy } = useAction()
   const pById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products])
   const partners = useOptions<any>('/partners/', { active: true })
@@ -135,6 +136,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
         {d?.journal_entry && <button onClick={() => setShowEntry(true)}>{t('View journal entry', 'عرض قيد اليومية')}</button>}
         <span style={{ flex: 1 }} />
         {d && <button onClick={() => window.open(`/print/${kind}/${d.id}`, '_blank')}>{t('Print', 'طباعة')}</button>}
+        {d?.state === 'posted' && can(`${cfg.p}.email`) && <button onClick={() => setEmail(true)}>{t('Send by email', 'إرسال بالبريد الإلكتروني')}</button>}
         {d?.state === 'posted' && can(`${cfg.p}.cancel`) && !d.move_type.endsWith('refund') && <button onClick={() => setRefund(true)}>{t(`Create ${cfg.types[1][1].toLowerCase()}`, `إنشاء ${cfg.types[1][2]}`)}</button>}
         {kind === 'invoices' && d?.state === 'posted' && d.move_type === 'out_invoice' && can(`${cfg.p}.create`) && <button onClick={() => act('debit-note', t('Debit note draft created', 'تم إنشاء مسودة الإشعار المدين'), { reason: window.prompt(t('Reason for the debit note?', 'سبب الإشعار المدين؟')) || '' })}>{t('Debit note', 'إشعار مدين')}</button>}
         {d && d.state !== 'cancelled' && can(`${cfg.p}.cancel`) && (d.state !== 'posted' || num(d.amount_residual) === num(d.amount_total)) && <button className="danger" onClick={() => { const r = window.prompt(t('Reason for cancelling (audit trail):', 'سبب الإلغاء (للتدقيق):')); if (r) act('cancel', t('Cancelled', 'ملغى'), { reason: r }) }}>{t('Cancel', 'إلغاء')}</button>}
@@ -199,6 +201,35 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
       {showEntry && <EntryById id={d.journal_entry} onClose={() => setShowEntry(false)} />}
       {pay && <RegisterPayment base={cfg.base} doc={d} onClose={() => setPay(false)} onDone={(inv: any) => { setPay(false); setD(inv); onChanged() }} />}
       {refund && <RefundDialog base={cfg.base} doc={d} label={refundLabel} onClose={() => setRefund(false)} onDone={(r: any) => { setRefund(false); onChanged(); setD(r) }} />}
+      {email && <SendInvoiceEmailDialog base={cfg.base} doc={d} onClose={() => setEmail(false)} />}
+    </Modal>
+  )
+}
+
+function SendInvoiceEmailDialog({ base, doc, onClose }: any) {
+  const { t } = useLang()
+  const [f, setF] = useState({ to: '', cc: '', subject: '', message: '' })
+  const { run, busy } = useAction()
+  const go = async () => {
+    const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
+    const payload: any = { message: f.message }
+    if (f.to.trim()) payload.to = list(f.to)
+    if (f.cc.trim()) payload.cc = list(f.cc)
+    if (f.subject.trim()) payload.subject = f.subject
+    const r = await run(() => post(`${base}${doc.id}/email/`, payload), t('Queued for sending', 'في طابور الإرسال'))
+    if (r) onClose()
+  }
+  return (
+    <Modal title={t(`Send by email — ${doc.number}`, `إرسال بالبريد الإلكتروني — ${doc.number}`)} onClose={onClose}
+      footer={<><button onClick={onClose}>{t('Cancel', 'إلغاء')}</button><button className="primary" disabled={busy} onClick={go}>{t('Send', 'إرسال')}</button></>}>
+      <Field label={t('To', 'إلى')} hint={t('Comma-separated. Leave blank to use the email on file for this partner.', 'مفصولة بفواصل. اتركها فارغة لاستخدام البريد الإلكتروني المسجل لهذا الشريك.')}>
+        <input value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />
+      </Field>
+      <Field label={t('Cc', 'نسخة')}><input value={f.cc} onChange={(e) => setF({ ...f, cc: e.target.value })} /></Field>
+      <Field label={t('Subject', 'الموضوع')} hint={t('Leave blank for the default subject.', 'اتركه فارغًا للموضوع الافتراضي.')}>
+        <input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
+      </Field>
+      <Field label={t('Message', 'الرسالة')}><textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
     </Modal>
   )
 }

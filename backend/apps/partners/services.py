@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Sum
 
 from apps.approvals.models import DocumentType
 from apps.approvals.services import ensure_approved
@@ -125,3 +126,22 @@ def apply_bank_change(req, user):
     req.save(update_fields=["state"])
     audit.record("apply_bank_change", partner, {"request": req.pk})
     return partner
+
+
+def build_statement(partner, date_from, date_to):
+    """Running statement of the partner's receivable/payable accounts between date_from and
+    date_to (inclusive). Shared by PartnerViewSet.statement (the live API view) and the
+    apps.messaging email worker, so an emailed statement always matches what the screen shows."""
+    from apps.ledger.models import JournalLine
+    base = JournalLine.objects.filter(company=partner.company, partner=partner, posted=True,
+                                      account__account_type__in=["receivable", "payable"])
+    o = base.filter(date__lt=date_from).aggregate(d=Sum("debit"), c=Sum("credit"))
+    bal = (o["d"] or 0) - (o["c"] or 0)
+    opening, rows = bal, []
+    for ln in base.filter(date__gte=date_from, date__lte=date_to).select_related("entry").order_by("date", "id"):
+        bal += ln.debit - ln.credit
+        rows.append({"date": ln.date, "number": ln.entry.number, "reference": ln.entry.reference,
+                     "description": ln.entry.narration, "debit": str(ln.debit), "credit": str(ln.credit),
+                     "balance": str(bal), "due_date": ln.due_date})
+    return {"opening_balance": str(opening), "closing_balance": str(bal), "rows": rows,
+            "note": "Positive balance = partner owes us; negative = we owe the partner."}

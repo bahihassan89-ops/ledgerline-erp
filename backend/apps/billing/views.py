@@ -4,6 +4,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from apps.core.api import CompanyViewSet
@@ -84,6 +85,21 @@ class _InvoiceBase(CompanyViewSet):
         ), Value(D(0), output_field=DecimalField(max_digits=20, decimal_places=4))))["total"]
         return Response({"total": str(total)})
 
+    @action(detail=True, methods=["post"])
+    def email(self, request, pk=None):
+        from apps.messaging.services import queue_invoice_email
+        inv = self.get_object()
+        if inv.state != DocState.POSTED:
+            raise BusinessError("Only posted documents can be emailed.", "not_posted")
+        to = request.data.get("to") or ([inv.partner.email] if inv.partner.email else [])
+        if not to:
+            raise ValidationError({"to": "No recipient email address."})
+        cc = request.data.get("cc") or []
+        subject = request.data.get("subject") or f"{inv.get_move_type_display()} {inv.number or ''} — {self.company.name}"
+        message = request.data.get("message") or ""
+        oe = queue_invoice_email(inv, to, cc, subject, message, request.user)
+        return Response({"queued": True, "id": oe.pk}, status=202)
+
     @action(detail=True, methods=["post"], url_path="register-payment")
     def register_payment(self, request, pk=None):
         """Create, post and allocate a payment for this document in one step."""
@@ -111,7 +127,8 @@ class CustomerInvoiceViewSet(_InvoiceBase):
     perms = {"list": "billing.invoice.view", "create": "billing.invoice.create", "update": "billing.invoice.create",
              "destroy": "billing.invoice.create", "post": "billing.invoice.post", "cancel": "billing.invoice.cancel",
              "refund": "billing.invoice.cancel", "register_payment": "billing.payment.post",
-             "debit_note": "billing.invoice.create", "open_balance": "billing.invoice.view"}
+             "debit_note": "billing.invoice.create", "open_balance": "billing.invoice.view",
+             "email": "billing.invoice.email"}
 
 
 class VendorBillViewSet(_InvoiceBase):
@@ -119,7 +136,7 @@ class VendorBillViewSet(_InvoiceBase):
     perms = {"list": "billing.bill.view", "create": "billing.bill.create", "update": "billing.bill.create",
              "destroy": "billing.bill.create", "post": "billing.bill.post", "cancel": "billing.bill.cancel",
              "refund": "billing.bill.cancel", "register_payment": "billing.payment.post",
-             "open_balance": "billing.bill.view"}
+             "open_balance": "billing.bill.view", "email": "billing.bill.email"}
 
 
 class AllocateSerializer(serializers.Serializer):

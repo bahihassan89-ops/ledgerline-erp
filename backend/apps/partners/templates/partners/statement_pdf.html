@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { background: #fff; color: #111; font-size: 12.5px; font-family: "DejaVu Sans", Arial, sans-serif; margin: 0; }
+  .ar { direction: rtl; font-family: "Amiri", "DejaVu Sans", sans-serif; }
+  .ph { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #111; padding-bottom: 12px; }
+  .ph h1 { font-size: 22px; margin: 0; }
+  .right { text-align: right; }
+  table.p { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  table.p th { background: #f0f0f0; text-align: left; font-size: 11px; padding: 6px; border: 1px solid #ccc; }
+  table.p td { padding: 6px; border: 1px solid #ddd; vertical-align: top; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.open td { font-weight: 700; border-top: 2px solid #111; }
+  tr.close td { font-weight: 700; border-top: 2px solid #111; font-size: 14px; }
+  .note { margin-top: 12px; font-size: 11px; color: #555; }
+  .gen { margin-top: 16px; font-size: 10px; color: #777; }
+</style>
+</head>
+<body>
+  <div class="ph">
+    <div>
+      <h1>{{ company.legal_name|default:company.name }}</h1>
+      {% if company.name_ar %}<div class="ar" style="font-size:16px;font-weight:600">{{ company.name_ar }}</div>{% endif %}
+      <div>{{ company.address }}</div>
+      <div>Tax reg. no. / رقم التسجيل الضريبي: <b>{{ company.tax_number }}</b></div>
+    </div>
+    <div class="right">
+      <h1>Statement of Account</h1>
+      <div class="ar" style="font-size:18px;font-weight:700">كشف حساب</div>
+      <div style="margin-top:6px"><b>{{ partner.name }}</b>{% if partner.name_ar %}<div class="ar">{{ partner.name_ar }}</div>{% endif %}</div>
+      <div>From / من: {{ date_from }} — To / إلى: {{ date_to }}</div>
+    </div>
+  </div>
+  <table class="p"><thead><tr><th>Date / التاريخ</th><th>Reference</th><th>Description / البيان</th><th class="n">Debit / مدين</th><th class="n">Credit / دائن</th><th class="n">Balance / الرصيد</th></tr></thead>
+    <tbody>
+      <tr class="open"><td colspan="5">Opening balance / الرصيد الافتتاحي</td><td class="n">{{ opening_balance }}</td></tr>
+      {% for r in rows %}
+        <tr><td>{{ r.date }}</td><td>{{ r.reference }}</td><td>{{ r.description }}</td><td class="n">{{ r.debit }}</td><td class="n">{{ r.credit }}</td><td class="n">{{ r.balance }}</td></tr>
+      {% endfor %}
+      <tr class="close"><td colspan="5">Closing balance / الرصيد الختامي</td><td class="n">{{ closing_balance }}</td></tr>
+    </tbody></table>
+  <p class="note">{{ note }}</p>
+  <p class="gen">{{ company.name }} · generated {{ generated_at }}</p>
+</body>
+</html>

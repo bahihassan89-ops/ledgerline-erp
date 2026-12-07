@@ -210,15 +210,47 @@ function VerifyBankChangeForm({ req, onClose, onSaved }: any) {
 
 function Statement({ partner, onClose }: any) {
   const { t } = useLang()
+  const { can } = useAuth()
   const { data } = useFetch<any>(`/partners/${partner.id}/statement/`)
+  const [email, setEmail] = useState(false)
   return (
-    <Modal wide title={t(`Statement — ${partner.name}`, `كشف حساب — ${partner.name}`)} onClose={onClose}>
+    <Modal wide title={t(`Statement — ${partner.name}`, `كشف حساب — ${partner.name}`)} onClose={onClose}
+      footer={can('partners.statement.email') && <button onClick={() => setEmail(true)}>{t('Email statement', 'إرسال كشف الحساب بالبريد الإلكتروني')}</button>}>
       {data && <>
         <div className="row"><span>{t('Opening balance', 'الرصيد الافتتاحي')} <b>{money(data.opening_balance)}</b></span><span style={{ flex: 1 }} /><span>{t('Closing balance', 'الرصيد الختامي')} <b>{money(data.closing_balance)}</b></span></div>
         <DataTable rows={data.rows} cols={[{ key: 'date', title: t('Date', 'التاريخ'), render: (r) => fmtDate(r.date) }, { key: 'number', title: t('Entry', 'القيد') }, { key: 'description', title: t('Description', 'الوصف') }, { key: 'due_date', title: t('Due', 'الاستحقاق'), render: (r) => fmtDate(r.due_date) },
           { key: 'debit', title: t('Debit', 'مدين'), num: true, render: (r) => money(r.debit) }, { key: 'credit', title: t('Credit', 'دائن'), num: true, render: (r) => money(r.credit) }, { key: 'balance', title: t('Balance', 'الرصيد'), num: true, render: (r) => money(r.balance) }]} />
         <div className="muted">{data.note}</div>
       </>}
+      {email && <SendStatementEmailDialog partner={partner} onClose={() => setEmail(false)} />}
+    </Modal>
+  )
+}
+
+function SendStatementEmailDialog({ partner, onClose }: any) {
+  const { t } = useLang()
+  const [f, setF] = useState({ to: '', cc: '', subject: '', message: '' })
+  const { run, busy } = useAction()
+  const go = async () => {
+    const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
+    const payload: any = { message: f.message }
+    if (f.to.trim()) payload.to = list(f.to)
+    if (f.cc.trim()) payload.cc = list(f.cc)
+    if (f.subject.trim()) payload.subject = f.subject
+    const r = await run(() => post(`/partners/${partner.id}/email-statement/`, payload), t('Queued for sending', 'في طابور الإرسال'))
+    if (r) onClose()
+  }
+  return (
+    <Modal title={t(`Email statement — ${partner.name}`, `إرسال كشف الحساب — ${partner.name}`)} onClose={onClose}
+      footer={<><button onClick={onClose}>{t('Cancel', 'إلغاء')}</button><button className="primary" disabled={busy} onClick={go}>{t('Send', 'إرسال')}</button></>}>
+      <Field label={t('To', 'إلى')} hint={t('Comma-separated. Leave blank to use the email on file for this partner.', 'مفصولة بفواصل. اتركها فارغة لاستخدام البريد الإلكتروني المسجل لهذا الشريك.')}>
+        <input value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />
+      </Field>
+      <Field label={t('Cc', 'نسخة')}><input value={f.cc} onChange={(e) => setF({ ...f, cc: e.target.value })} /></Field>
+      <Field label={t('Subject', 'الموضوع')} hint={t('Leave blank for the default subject.', 'اتركه فارغًا للموضوع الافتراضي.')}>
+        <input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
+      </Field>
+      <Field label={t('Message', 'الرسالة')}><textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
     </Modal>
   )
 }

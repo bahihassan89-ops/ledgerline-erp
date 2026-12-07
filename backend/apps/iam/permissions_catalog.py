@@ -36,6 +36,7 @@ CATALOG = {
     "partners.partner.manage": "Create/edit customers and vendors",
     "partners.credit_limit.manage": "Change customer credit limits",
     "partners.bank_change.verify": "Confirm vendor/customer bank-detail changes by independent callback",
+    "partners.statement.email": "Email account statements to the partner",
     # Inventory
     "inventory.product.view": "View products",
     "inventory.product.manage": "Create/edit products, categories, warehouses",
@@ -62,6 +63,8 @@ CATALOG = {
     "billing.bill.create": "Create draft vendor bills",
     "billing.bill.post": "Post vendor bills",
     "billing.bill.cancel": "Cancel / debit vendor bills",
+    "billing.invoice.email": "Email customer invoices and credit notes to the customer",
+    "billing.bill.email": "Email vendor bills and debit notes to the vendor",
     "billing.payment.view": "View payments",
     "billing.payment.create": "Create draft payments",
     "billing.payment.post": "Post payments and allocations",
@@ -113,6 +116,7 @@ ACCOUNTANT = CLERK + [
     "ledger.entry.post", "billing.invoice.post", "billing.bill.post", "billing.payment.post",
     "sales.order.confirm", "purchasing.order.confirm", "inventory.stock.move", "approvals.request.decide",
     "billing.cheque.manage", "banking.statement.manage", "einvoice.document.submit", "manufacturing.order.manage",
+    "billing.invoice.email", "billing.bill.email", "partners.statement.email",
 ]
 SENIOR = ACCOUNTANT + [
     "ledger.entry.reverse", "partners.partner.manage", "inventory.product.manage", "inventory.stock.adjust",
