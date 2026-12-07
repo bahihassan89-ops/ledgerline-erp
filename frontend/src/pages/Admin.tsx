@@ -111,10 +111,11 @@ export function Settings() {
   return (
     <>
       <PageHead title="Accounting Setup" />
-      <Tabs tabs={[['company', 'Company'], ['defaults', 'Default accounts'], ['journals', 'Journals'], ['taxes', 'Taxes'], ['rates', 'Exchange rates'], ['rules', 'Approval rules'], ['cc', 'Cost centers']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['company', 'Company'], ['defaults', 'Default accounts'], ['journals', 'Journals'], ['taxes', 'Taxes'], ['rates', 'Exchange rates'], ['rules', 'Approval rules'], ['cc', 'Cost centers'], ['proj', 'Projects']]} value={tab} onChange={setTab} />
       {tab === 'company' && <CompanyTab />}{tab === 'defaults' && <DefaultsTab />}{tab === 'journals' && <SimpleCrud path="/journals/" title="Journal" fields={JOURNAL_FIELDS} />}
       {tab === 'taxes' && <SimpleCrud path="/taxes/" title="Tax" fields={TAX_FIELDS} />}{tab === 'rates' && <SimpleCrud path="/exchange-rates/" title="Exchange rate" fields={RATE_FIELDS} />}
       {tab === 'rules' && <SimpleCrud path="/approval-rules/" title="Approval rule" fields={RULE_FIELDS} />}{tab === 'cc' && <SimpleCrud path="/cost-centers/" title="Cost center" fields={[{ k: 'code', l: 'Code' }, { k: 'name', l: 'Name' }, { k: 'active', l: 'Active', t: 'bool' }]} />}
+      {tab === 'proj' && <SimpleCrud path="/projects/" title="Project" fields={[{ k: 'code', l: 'Code' }, { k: 'name', l: 'Name' }, { k: 'active', l: 'Active', t: 'bool' }]} />}
     </>
   )
 }
