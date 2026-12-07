@@ -390,21 +390,34 @@ def liquidity_view(company, as_of, horizon_days=30):
 
 def petty_cash_register(company, as_of):
     """Status of every imprest / petty-cash journal (Journal.is_imprest): the current GL balance
-    of its default cash account versus the fixed float it should be replenished back up to. A
-    fund sitting below its float is due for a top-up -- booked as an ordinary Payment, nothing
-    here posts automatically."""
+    of its default cash account versus the fixed float it should be replenished back up to, and
+    its custodian. A fund sitting below its float is due for a top-up -- booked as an ordinary
+    Payment (a disbursement) or a manual entry (a replenishment); apps.ledger.services.
+    check_imprest enforces the ceiling/cap/document controls, nothing here posts automatically.
+
+    `due_for_replenish` surfaces the FC's proposed trigger (Section 17 item 6) -- replenish
+    weekly, or sooner if half the float is already spent -- as an informational flag only, not a
+    hard block: a custodian may legitimately need to top up earlier or later than either signal."""
     from .models import Journal
     rows = []
-    for j in Journal.objects.filter(company=company, is_imprest=True).select_related("default_account"):
+    for j in Journal.objects.filter(company=company, is_imprest=True).select_related("default_account", "custodian"):
         if not j.default_account_id:
             continue
         sums = _sums(company, date_to=as_of, extra=Q(account=j.default_account_id))
         d, c = sums.get(j.default_account_id, (ZERO, ZERO))
         balance = d - c
+        last_topup = JournalLine.objects.filter(company=company, account=j.default_account_id, posted=True,
+                                                 debit__gt=0, date__lte=as_of).order_by("-date") \
+            .values_list("date", flat=True).first()
+        days_since_topup = (as_of - last_topup).days if last_topup else None
+        half_spent = j.imprest_amount > 0 and balance <= j.imprest_amount / 2
         rows.append({"journal_id": j.pk, "code": j.code, "name": j.name, "account": j.default_account.code,
+                     "custodian": j.custodian.username if j.custodian_id else None,
                      "float_amount": str(j.imprest_amount), "balance": str(balance),
                      "due_for_topup": balance < j.imprest_amount,
-                     "topup_amount": str(max(j.imprest_amount - balance, ZERO))})
+                     "topup_amount": str(max(j.imprest_amount - balance, ZERO)),
+                     "days_since_topup": days_since_topup,
+                     "due_for_replenish": half_spent or (days_since_topup is not None and days_since_topup >= 7)})
     return {"as_of": as_of, "rows": rows}
 
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AccountSelect, CurrencySelect, JournalSelect } from '../components/pickers'
+import { AccountSelect, CurrencySelect, JournalSelect, UserSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, Tabs, useAction } from '../components/ui'
 import { get, patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -176,14 +176,24 @@ function DefaultsTab() {
         <option value="allow">Allow (no check)</option><option value="warn">Warn (post, but record it for review)</option><option value="block">Block (unless a Financial Controller or above posts it)</option>
       </select></Field>
     </div>
+    <h3>Imprest / petty-cash controls</h3>
+    <div className="muted">Each custodian's own float ceiling and account are set on their journal (Settings → Journals). The company-wide ceiling and per-custodian account uniqueness below are always enforced; the single-payment cap and top-up ceiling at posting time follow the policy below ("Allow", the default, keeps today's behaviour with no check at all).</div>
+    <div className="grid form">
+      <Field label="Company-wide ceiling (total of every custodian's float)"><input className="num" value={data.imprest_company_ceiling ?? ''} onChange={(e) => setData({ ...data, imprest_company_ceiling: e.target.value })} /></Field>
+      <Field label="Single cash payment cap"><input className="num" value={data.imprest_single_payment_cap ?? ''} onChange={(e) => setData({ ...data, imprest_single_payment_cap: e.target.value })} /></Field>
+      <Field label="Policy"><select value={data.imprest_policy} onChange={(e) => setData({ ...data, imprest_policy: e.target.value })}>
+        <option value="allow">Allow (no check)</option><option value="warn">Warn (post, but record it for review)</option><option value="block">Block (unless a Financial Controller or above posts it)</option>
+      </select></Field>
+    </div>
     <div><button className="primary" disabled={busy} onClick={() => run(() => patch('/accounting-settings/', data), 'Saved')}>Save</button></div>
   </div>
 }
 
-type FieldDef = { k: string; l: string; t?: 'bool' | 'num' | 'date' | 'account' | 'currency' | 'select' | 'levels'; opts?: [string, string][]; f?: (a: any) => boolean; show?: (r: any) => any }
+type FieldDef = { k: string; l: string; t?: 'bool' | 'num' | 'date' | 'account' | 'currency' | 'select' | 'levels' | 'user'; opts?: [string, string][]; f?: (a: any) => boolean; show?: (r: any) => any }
 const JOURNAL_FIELDS: FieldDef[] = [{ k: 'code', l: 'Code' }, { k: 'name', l: 'Name' }, { k: 'type', l: 'Type', t: 'select', opts: [['general', 'General'], ['bank', 'Bank'], ['cash', 'Cash'], ['sale', 'Sales'], ['purchase', 'Purchases'], ['inventory', 'Inventory']] },
   { k: 'default_account', l: 'Bank / cash account', t: 'account', f: (a) => ['bank', 'cash'].includes(a.account_type) }, { k: 'currency', l: 'Currency (optional)', t: 'currency' }, { k: 'allow_manual', l: 'Allow manual entries', t: 'bool' },
-  { k: 'is_imprest', l: 'Imprest / petty-cash fund', t: 'bool' }, { k: 'imprest_amount', l: 'Float amount', t: 'num' }, { k: 'active', l: 'Active', t: 'bool' }]
+  { k: 'is_imprest', l: 'Imprest / petty-cash fund', t: 'bool' }, { k: 'imprest_amount', l: 'Float amount / ceiling', t: 'num' },
+  { k: 'custodian', l: 'Custodian', t: 'user' }, { k: 'active', l: 'Active', t: 'bool' }]
 const TAX_FIELDS: FieldDef[] = [{ k: 'code', l: 'Code' }, { k: 'name', l: 'Name' }, { k: 'name_ar', l: 'الاسم بالعربية' }, { k: 'scope', l: 'Scope', t: 'select', opts: [['sale', 'Sales'], ['purchase', 'Purchases']] },
   { k: 'kind', l: 'Kind', t: 'select', opts: [['vat', 'VAT (added)'], ['withholding', 'Withholding (deducted)']] }, { k: 'rate', l: 'Rate %', t: 'num' },
   { k: 'eta_type', l: 'ETA tax type (T1, T4…)' }, { k: 'eta_subtype', l: 'ETA sub-type (V009, W004…)' }, { k: 'min_base', l: 'Withholding from amount (EGP)', t: 'num' },
@@ -205,7 +215,7 @@ function SimpleCrud({ path, title, fields }: { path: string; title: string; fiel
   const render = (f: FieldDef, r: any) => f.show ? f.show(r) : f.t === 'bool' ? (r[f.k] ? '✓' : '') : f.t === 'num' ? num(r[f.k]).toLocaleString() : f.t === 'select' ? f.opts?.find(([k]) => k === r[f.k])?.[1] : f.t === 'account' ? (r[f.k] ?? '') : r[f.k]
   return <div className="card">
     <div className="toolbar"><span style={{ flex: 1 }} /><button className="primary" onClick={() => setEdit(Object.fromEntries(fields.map((f) => [f.k, f.t === 'bool' ? true : f.t === 'levels' ? '4' : null])))}>+ New {title.toLowerCase()}</button></div>
-    <DataTable rows={rows} onRow={(r) => setEdit({ ...r, approver_levels: r.approver_levels?.join(', ') })} cols={fields.filter((f) => f.t !== 'account').map((f) => ({ key: f.k, title: f.l, render: (r: any) => render(f, r) }))} />
+    <DataTable rows={rows} onRow={(r) => setEdit({ ...r, approver_levels: r.approver_levels?.join(', ') })} cols={fields.filter((f) => f.t !== 'account' && f.t !== 'user').map((f) => ({ key: f.k, title: f.l, render: (r: any) => render(f, r) }))} />
     {edit && <Modal title={edit.id ? `Edit ${title.toLowerCase()}` : `New ${title.toLowerCase()}`} onClose={() => setEdit(null)} footer={<><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" disabled={busy} onClick={save}>Save</button></>}>
       {fields.map((f) => {
         const v = edit[f.k]; const set = (x: any) => setEdit({ ...edit, [f.k]: x })
@@ -213,6 +223,7 @@ function SimpleCrud({ path, title, fields }: { path: string; title: string; fiel
         return <Field key={f.k} label={f.l} hint={f.t === 'levels' ? 'e.g. "4" or "4, 5" (Controller then CFO)' : undefined}>
           {f.t === 'select' ? <select value={v ?? ''} onChange={(e) => set(e.target.value)}><option value="">Select…</option>{f.opts!.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             : f.t === 'account' ? <AccountSelect allowEmpty value={v} onChange={set} filter={f.f} />
+              : f.t === 'user' ? <UserSelect allowEmpty value={v} onChange={set} />
               : f.t === 'currency' ? <CurrencySelect allowEmpty value={v} onChange={set} />
                 : <input type={f.t === 'date' ? 'date' : 'text'} className={f.t === 'num' ? 'num' : ''} value={v ?? ''} onChange={(e) => set(e.target.value)} />}
         </Field>

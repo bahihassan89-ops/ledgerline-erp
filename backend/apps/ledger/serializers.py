@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from django.db.models import Sum
 from rest_framework import serializers
 
 from apps.core.serializers_base import CompanyScopedSerializer, DocumentSerializer
@@ -31,7 +34,7 @@ class JournalSerializer(CompanyScopedSerializer):
     class Meta:
         model = Journal
         fields = ["id", "code", "name", "type", "default_account", "currency", "allow_manual",
-                  "is_imprest", "imprest_amount", "active"]
+                  "is_imprest", "imprest_amount", "custodian", "active"]
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -43,6 +46,38 @@ class JournalSerializer(CompanyScopedSerializer):
         is_imprest = attrs.get("is_imprest", getattr(self.instance, "is_imprest", False))
         if is_imprest and t != "cash":
             raise serializers.ValidationError({"is_imprest": "Only cash journals can be an imprest fund."})
+        if is_imprest:
+            custodian = attrs.get("custodian", getattr(self.instance, "custodian", None))
+            if not custodian:
+                raise serializers.ValidationError({"custodian": "An imprest fund needs a custodian."})
+            company = self.context["company"]
+            others = Journal.objects.filter(company=company, is_imprest=True, custodian=custodian)
+            if self.instance:
+                others = others.exclude(pk=self.instance.pk)
+            if others.exists():
+                raise serializers.ValidationError(
+                    {"custodian": f"{custodian.username} already holds an imprest account ({others.first().code})."})
+            # Each custodian's ceiling is enforced against their own account's GL balance (see
+            # apps.ledger.services.check_imprest) -- two custodians sharing one cash account would
+            # make that meaningless, so every imprest journal needs its own default_account too.
+            same_acct = Journal.objects.filter(company=company, is_imprest=True, default_account=acc)
+            if self.instance:
+                same_acct = same_acct.exclude(pk=self.instance.pk)
+            if acc and same_acct.exists():
+                raise serializers.ValidationError(
+                    {"default_account": f"{same_acct.first().code} already uses this account for its imprest "
+                                        "float; each custodian needs their own cash account."})
+            amount = attrs.get("imprest_amount", getattr(self.instance, "imprest_amount", Decimal("0")))
+            others_total = Journal.objects.filter(company=company, is_imprest=True).exclude(
+                pk=self.instance.pk if self.instance else None).aggregate(t=Sum("imprest_amount"))["t"] \
+                or Decimal("0")
+            ceiling = getattr(company, "accounting", None)
+            ceiling = ceiling.imprest_company_ceiling if ceiling else Decimal("50000")
+            if others_total + amount > ceiling:
+                raise serializers.ValidationError(
+                    {"imprest_amount": f"This would bring the company's total imprest float to "
+                                       f"{others_total + amount:,.2f}, above its {ceiling:,.2f} ceiling "
+                                       "(Settings → Defaults)."})
         return attrs
 
 

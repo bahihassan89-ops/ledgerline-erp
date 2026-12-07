@@ -213,12 +213,13 @@ function Report({ r, d, onDrill }: { r: string; d: any; onDrill: (id: number) =>
     </div>
   }
   if (r === 'petty-cash') {
-    const cols = ['code', 'name', 'account', 'float_amount', 'balance', 'topup_amount'].map((k) => ({ key: k, title: label(k) }))
+    const cols = ['code', 'name', 'account', 'custodian', 'float_amount', 'balance', 'topup_amount'].map((k) => ({ key: k, title: label(k) }))
     return <>
       <div className="row" style={{ marginBottom: 10 }}><span className="muted">Imprest / petty-cash funds as of {fmtDate(d.as_of)}</span><span style={{ flex: 1 }} /><Export name="petty-cash" rows={d.rows} cols={cols} /></div>
-      <table className="data"><thead><tr><th>Journal</th><th>Account</th><th className="num">Float</th><th className="num">Balance</th><th>Status</th><th className="num">Top-up due</th></tr></thead>
-        <tbody>{d.rows.map((x: any) => <tr key={x.journal_id}><td>{x.code} {x.name}</td><td className="mono">{x.account}</td><td className="num">{M(x.float_amount)}</td><td className="num">{M(x.balance)}</td>
-          <td>{x.due_for_topup ? <span className="badge bad">Due for top-up</span> : <span className="badge ok">OK</span>}</td><td className="num">{x.due_for_topup ? M(x.topup_amount) : '—'}</td></tr>)}</tbody></table>
+      <table className="data"><thead><tr><th>Journal</th><th>Account</th><th>Custodian</th><th className="num">Float / ceiling</th><th className="num">Balance</th><th>Status</th><th className="num">Top-up due</th></tr></thead>
+        <tbody>{d.rows.map((x: any) => <tr key={x.journal_id}><td>{x.code} {x.name}</td><td className="mono">{x.account}</td><td>{x.custodian ?? '—'}</td><td className="num">{M(x.float_amount)}</td><td className="num">{M(x.balance)}</td>
+          <td>{x.due_for_topup ? <span className="badge bad">Due for top-up</span> : x.due_for_replenish ? <span className="badge warn">Replenish soon</span> : <span className="badge ok">OK</span>}</td>
+          <td className="num">{x.due_for_topup ? M(x.topup_amount) : '—'}</td></tr>)}</tbody></table>
       {!d.rows.length && <p className="muted">No journals are marked as imprest / petty-cash funds. Mark one in Settings → Journals.</p>}
     </>
   }

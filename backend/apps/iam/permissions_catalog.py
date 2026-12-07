@@ -141,7 +141,11 @@ CONTROLLER = SENIOR + [
     # apps.core.services._grant_submitter_membership) -- they need to be able to hire/assign roles
     # and stand up department teams themselves, not just the System Administrator. Narrower than
     # core.company.manage (CFO-only) since it doesn't touch company settings, just people/roles/teams.
-    "iam.user.manage", "iam.role.manage", "iam.team.manage",
+    # iam.user.view -- the Controller already holds iam.user.manage (full user CRUD, above); this
+    # just lets them list users too, which apps.ledger.serializers.JournalSerializer's custodian
+    # picker (item #26, Journal.custodian) needs to be usable to the person who actually sets up
+    # imprest funds (ledger.journal.manage, also Controller-tier).
+    "iam.user.view", "iam.user.manage", "iam.role.manage", "iam.team.manage",
 ]
 # audit.log.view deliberately NOT included in CONTROLLER (Level 4): per FC's review (Section 17,
 # item 5), Level 4 concentrated too much (chart of accounts, taxes, closing, posting into closed

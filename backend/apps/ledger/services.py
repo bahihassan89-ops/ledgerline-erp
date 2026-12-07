@@ -17,7 +17,7 @@ from apps.approvals.models import DocumentType
 from apps.approvals.services import ensure_approved
 from apps.core import audit
 from apps.core.exceptions import BusinessError
-from apps.core.models import Branch, ExchangeRate, Sequence
+from apps.core.models import Attachment, Branch, ExchangeRate, Sequence
 from apps.core.money import ZERO, D, round_to
 
 from .models import (PL_CLASSES, Account, AccountingSettings, CitWorksheetState, ClosedPeriodPostingRequest,
@@ -194,6 +194,50 @@ def check_overdraft(company, account, as_of, delta, user):
     audit.record("overdraft_warning", account, {"resulting_balance": str(resulting),
                                                  "overdraft_limit": str(account.overdraft_limit)},
                  company_id=company.pk)
+
+
+def check_imprest(entry, lines, user):
+    """Item #26 -- imprest / petty-cash controls (FC review, Section 17 item 6). Applies to every
+    line of every entry that moves an imprest journal's own cash account, however it got posted
+    (an ordinary Payment disbursement or a manual replenishment entry -- there is no separate
+    "transfer" document in this system) -- so this is checked once here, in post_entry, rather
+    than duplicated in apps.billing.services.post_payment. Same allow/warn/block shape and the
+    same Financial Controller (level 4+) override valve as check_overdraft above; same default
+    ("allow", so existing companies/tests are unaffected until a company opts in)."""
+    company = entry.company
+    imprest_accounts = {j.default_account_id: j for j in
+                        Journal.objects.filter(company=company, is_imprest=True, default_account__isnull=False)}
+    if not imprest_accounts:
+        return
+    settings_ = getattr(company, "accounting", None)
+    policy = getattr(settings_, "imprest_policy", "allow") if settings_ else "allow"
+    if policy == "allow":
+        return
+
+    def _violate(journal, message, code):
+        if policy == "block" and user.level_for(company.pk) < 4:
+            raise BusinessError(message, code)
+        audit.record(f"{code}_warning", journal, {"message": message}, company_id=company.pk)
+
+    for ln in lines:
+        j = imprest_accounts.get(ln.account_id)
+        if not j:
+            continue
+        net = ln.debit - ln.credit
+        if net > 0:  # a top-up into the fund
+            resulting = account_balance(company, j.default_account, entry.date) + net
+            if resulting > j.imprest_amount:
+                _violate(j, f"Replenishing {j.code} to {resulting:,.2f} would exceed its "
+                           f"{j.imprest_amount:,.2f} ceiling.", "imprest_ceiling")
+            if not Attachment.objects.filter(company=company, object_type="ledger.journalentry",
+                                             object_id=entry.pk).exists():
+                _violate(j, f"Replenishing {j.code} needs a supporting document attached to this "
+                           "entry first.", "imprest_missing_document")
+        elif net < 0:  # a disbursement out of the fund
+            cap = settings_.imprest_single_payment_cap
+            if -net > cap:
+                _violate(j, f"This payment of {-net:,.2f} from {j.code} exceeds the {cap:,.2f} "
+                           "single-payment cap for imprest funds.", "imprest_payment_cap")
 
 
 def create_fiscal_year(company, start_year: int, user=None) -> FiscalYear:
@@ -417,6 +461,7 @@ def post_entry(entry, user, *, allow_control=False, closing=False) -> JournalEnt
         errors.append("Entry total is zero.")
     if errors:
         raise BusinessError("The entry cannot be posted.", "invalid_entry", {"errors": errors})
+    check_imprest(entry, lines, user)
 
     period = check_posting_date(company, entry.date, user, closing=closing)
     fy = period.fiscal_year

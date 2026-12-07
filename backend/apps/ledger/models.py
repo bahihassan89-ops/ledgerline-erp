@@ -195,13 +195,18 @@ class Journal(CompanyScoped):
     currency = models.ForeignKey(Currency, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     # If False, users cannot create manual entries in this journal (sub-ledger journals).
     allow_manual = models.BooleanField(default=True)
-    # Imprest / petty-cash funds: a cash journal topped back up to a fixed float rather than left
-    # to accumulate. Purely informational for the "Petty Cash" report (apps.ledger.reports) --
-    # ordinary Payments still book the disbursements and the replenishment, nothing new is posted
-    # automatically here.
+    # Imprest / petty-cash funds (FC review, Section 17 item 6): a cash journal topped back up to
+    # a fixed float, one per custodian, with the float itself and any single payment out of it
+    # enforced by apps.ledger.services.check_imprest -- see JournalSerializer.validate for the
+    # one-account-per-custodian and company-wide aggregate-ceiling checks, both always enforced
+    # (not behind imprest_policy, which only gates day-to-day posting).
     is_imprest = models.BooleanField(default=False, help_text="Petty-cash / imprest fund kept at a fixed float.")
     imprest_amount = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"),
-                                         help_text="The fixed float this fund is replenished back up to.")
+                                         help_text="The fixed float this fund is replenished back up to; also "
+                                                    "the ceiling the system enforces on this custodian's account.")
+    custodian = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="imprest_journals",
+                                  help_text="Employee who holds this float (imprest funds only; one account each).")
     active = models.BooleanField(default=True)
 
     class Meta:
@@ -497,6 +502,18 @@ class AccountingSettings(models.Model):
     # check -- so an urgent payment is never truly un-postable. See ledger.services.check_overdraft.
     overdraft_policy = models.CharField(max_length=10, choices=[("allow", "Allow"), ("warn", "Warn"),
                                                                  ("block", "Block")], default="allow")
+    # Item #26 -- imprest / petty-cash controls (FC review, Section 17 item 6): a cap on any single
+    # cash payment out of an imprest fund, and a cap on any single top-up in (checked against the
+    # fund's own Journal.imprest_amount ceiling). Same allow/warn/block shape, same default, and
+    # the same Financial Controller (level 4+) override valve as overdraft_policy above -- see
+    # apps.ledger.services.check_imprest. imprest_company_ceiling is the FC's proposed company-wide
+    # aggregate across every custodian's float, enforced unconditionally at Journal save time (see
+    # JournalSerializer.validate) since it is a setup-time constraint, not a day-to-day posting
+    # policy; imprest_single_payment_cap is the FC's proposed per-payment cap.
+    imprest_policy = models.CharField(max_length=10, choices=[("allow", "Allow"), ("warn", "Warn"),
+                                                               ("block", "Block")], default="allow")
+    imprest_company_ceiling = models.DecimalField(max_digits=20, decimal_places=4, default=Decimal("50000"))
+    imprest_single_payment_cap = models.DecimalField(max_digits=20, decimal_places=4, default=Decimal("100000"))
 
 
 class EntryState(models.TextChoices):

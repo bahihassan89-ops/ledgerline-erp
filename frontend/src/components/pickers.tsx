@@ -45,6 +45,8 @@ export const ProductSelect = (p: P & { filter?: (x: any) => boolean }) =>
   <SimpleSelect {...p} path="/products/" query={{ active: true }} labelOf={(x) => `${x.sku} · ${x.name}`} />
 export const WarehouseSelect = (p: P) =>
   <SimpleSelect {...p} allowEmpty={false} path="/warehouses/" labelOf={(x) => `${x.code} · ${x.name}`} />
+export const UserSelect = (p: P) =>
+  <SimpleSelect {...p} path="/users/" query={{ page_size: 500 }} labelOf={(u) => (u.first_name || u.last_name ? `${u.first_name} ${u.last_name}`.trim() : u.username)} />
 export const JournalSelect = (p: P & { types?: string[] }) => {
   const items = useOptions<any>('/journals/', { active: true })
   return (
