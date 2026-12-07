@@ -247,7 +247,7 @@ export function Users() {
   return (
     <>
       <PageHead title="Users & Roles" sub="Roles carry a managerial level (0–5), an approval limit and fine-grained permissions. You can only grant rights you hold yourself."
-        actions={can('iam.user.manage') && (tab === 'users' ? <button className="primary" onClick={() => setU({ username: '', email: '', first_name: '', last_name: '', role_ids: [], global_role_ids: [], password: '' })}>+ New user</button> : can('iam.role.manage') && <button className="primary" onClick={() => setR({ name: '', level: 1, permissions: [], approval_limit: '0', active: true })}>+ New role</button>)} />
+        actions={can('iam.user.manage') && (tab === 'users' ? <button className="primary" onClick={() => setU({ username: '', email: '', first_name: '', last_name: '', role_ids: [], global_role_ids: [], password: '' })}>+ New user</button> : can('iam.role.manage') && <button className="primary" onClick={() => setR({ name: '', level: 1, permissions: [], approval_limit: '0', active: true, is_business_approver: false })}>+ New role</button>)} />
       <Tabs tabs={[['users', 'Users'], ['roles', 'Roles & permissions']]} value={tab} onChange={setTab} />
       {tab === 'users' ? <div className="card"><DataTable rows={users.data?.results} onRow={(x) => can('iam.user.manage') && setU({ ...x, role_ids: x.roles.map((y: any) => y.id), global_role_ids: x.global_roles.map((y: any) => y.id), password: '' })} cols={[
         { key: 'username', title: 'Username' }, { key: 'name', title: 'Name', render: (x) => `${x.first_name} ${x.last_name}` }, { key: 'email', title: 'Email' },
@@ -256,7 +256,7 @@ export function Users() {
         { key: 'st', title: 'Status', render: (x) => <>{!x.membership_active && <span className="badge bad">Removed from company</span>} {!x.is_active && <span className="badge bad">Disabled</span>} {x.locked && <span className="badge bad">Locked</span>}</> },
         { key: 'last_login', title: 'Last login', render: (x) => x.last_login ? new Date(x.last_login).toLocaleString() : '—' },
         { key: 'a', title: '', render: (x) => can('iam.user.manage') && x.id !== me?.id && <div className="row" onClick={(e) => e.stopPropagation()}>{x.locked && <button className="sm" onClick={() => act(x.id, 'unlock', 'Unlock this account')}>Unlock</button>}{x.mfa_enabled && <button className="sm" onClick={() => act(x.id, 'reset_mfa', 'Reset MFA (user must re-enrol)')}>Reset MFA</button>}{x.membership_active ? <button className="sm danger" onClick={() => act(x.id, 'deactivate', `Remove ${x.username} from this company? They keep their account and access to any other company they're staffed on`)}>Remove</button> : <button className="sm" onClick={() => act(x.id, 'reactivate', `Restore ${x.username} to this company, with the roles they had before`)}>Restore</button>}</div> }]} /></div>
-        : <div className="card"><DataTable rows={roles.data} onRow={(x) => can('iam.role.manage') && setR({ ...x })} cols={[{ key: 'name', title: 'Role' }, { key: 'level', title: 'Level', render: (x) => `L${x.level}` },
+        : <div className="card"><DataTable rows={roles.data} onRow={(x) => can('iam.role.manage') && setR({ ...x })} cols={[{ key: 'name', title: 'Role', render: (x) => <>{x.name} {x.is_business_approver && <span className="badge warn" title="Approval-only, outside the accounting ladder">Business approver</span>}</> }, { key: 'level', title: 'Level', render: (x) => `L${x.level}` },
           { key: 'approval_limit', title: 'Approval limit', num: true, render: (x) => x.approval_limit === null ? 'Unlimited' : money(x.approval_limit) }, { key: 'n', title: 'Permissions', num: true, render: (x) => x.permissions.length }, { key: 'description', title: 'Description' }]} /></div>}
       {u && <Modal title={u.id ? u.username : 'New user'} onClose={() => setU(null)} footer={<><button onClick={() => setU(null)}>Cancel</button><button className="primary" disabled={busy} onClick={saveUser}>Save</button></>}>
         <div className="grid form">{[['username', 'Username'], ['email', 'Email'], ['first_name', 'First name'], ['last_name', 'Last name']].map(([k, l]) => <Field key={k} label={l}><input value={u[k]} onChange={(e) => setU({ ...u, [k]: e.target.value })} disabled={k === 'username' && !!u.id} /></Field>)}</div>
@@ -269,11 +269,22 @@ export function Users() {
       </Modal>}
       {r && <Modal wide title={r.id ? r.name : 'New role'} onClose={() => setR(null)} footer={<><button onClick={() => setR(null)}>Cancel</button><button className="primary" disabled={busy} onClick={saveRole}>Save</button></>}>
         <div className="grid form"><Field label="Name"><input value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} /></Field>
-          <Field label="Managerial level" hint="Used by approval rules"><select value={r.level} onChange={(e) => setR({ ...r, level: Number(e.target.value) })}>{[0, 1, 2, 3, 4, 5].map((l) => <option key={l} value={l}>L{l}</option>)}</select></Field>
+          <Field label="Managerial level" hint={r.is_business_approver ? 'Business-approver tiers (6-10), separate from the 0-5 accounting ladder' : 'Used by approval rules'}>
+            <select value={r.level} onChange={(e) => setR({ ...r, level: Number(e.target.value) })}>{(r.is_business_approver ? [6, 7, 8, 9, 10] : [0, 1, 2, 3, 4, 5]).map((l) => <option key={l} value={l}>L{l}</option>)}</select></Field>
           <Field label="Approval limit" hint="Empty = unlimited"><input className="num" value={r.approval_limit ?? ''} onChange={(e) => setR({ ...r, approval_limit: e.target.value === '' ? null : e.target.value })} /></Field></div>
         <Field label="Description"><input value={r.description || ''} onChange={(e) => setR({ ...r, description: e.target.value })} /></Field>
-        <div className="grid two">{modules.map((m) => <div key={m} className="card card-body"><h3 style={{ marginBottom: 8 }}>{label(m)}</h3>
-          {perms.data!.filter((p) => p.module === m).map((p) => <label key={p.code} className="check" style={{ marginBottom: 4 }}><input type="checkbox" checked={r.permissions.includes(p.code)} onChange={(e) => setR({ ...r, permissions: e.target.checked ? [...r.permissions, p.code] : r.permissions.filter((c: string) => c !== p.code) })} />{p.description} <span className="mono muted" style={{ fontSize: 11 }}>{p.code}</span></label>)}</div>)}</div>
+        <label className="check"><input type="checkbox" checked={r.is_business_approver} onChange={(e) => {
+          const isBa = e.target.checked
+          setR({ ...r, is_business_approver: isBa,
+            level: isBa ? (r.level > 5 ? r.level : 6) : (r.level > 5 ? 1 : r.level),
+            permissions: isBa ? r.permissions.filter((c: string) => c === 'approvals.request.decide' || c === 'approvals.request.view') : r.permissions })
+        }} />Business approver <span className="muted">— approval-only role outside the accounting ladder (company CEO/partner); set per company</span></label>
+        {r.is_business_approver
+          ? <div className="card card-body"><h3 style={{ marginBottom: 8 }}>Approvals</h3>
+            {perms.data!.filter((p) => p.code === 'approvals.request.decide' || p.code === 'approvals.request.view').map((p) => <label key={p.code} className="check" style={{ marginBottom: 4 }}><input type="checkbox" checked={r.permissions.includes(p.code)} onChange={(e) => setR({ ...r, permissions: e.target.checked ? [...r.permissions, p.code] : r.permissions.filter((c: string) => c !== p.code) })} />{p.description} <span className="mono muted" style={{ fontSize: 11 }}>{p.code}</span></label>)}
+          </div>
+          : <div className="grid two">{modules.map((m) => <div key={m} className="card card-body"><h3 style={{ marginBottom: 8 }}>{label(m)}</h3>
+            {perms.data!.filter((p) => p.module === m).map((p) => <label key={p.code} className="check" style={{ marginBottom: 4 }}><input type="checkbox" checked={r.permissions.includes(p.code)} onChange={(e) => setR({ ...r, permissions: e.target.checked ? [...r.permissions, p.code] : r.permissions.filter((c: string) => c !== p.code) })} />{p.description} <span className="mono muted" style={{ fontSize: 11 }}>{p.code}</span></label>)}</div>)}</div>}
       </Modal>}
     </>
   )

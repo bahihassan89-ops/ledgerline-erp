@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api, get, post, session, setUnauthorizedHandler } from './api'
 
 export type Company = {
-  id: number; name: string; code: string; base_currency: string; level: number
-  approval_limit: string | null; permissions: string[]; roles: { id: number; name: string; level: number }[]
+  id: number; name: string; code: string; base_currency: string; level: number; approval_level: number
+  approval_limit: string | null; permissions: string[]
+  roles: { id: number; name: string; level: number; is_business_approver: boolean }[]
 }
 export type Me = { id: number; username: string; email: string; full_name: string; mfa_enabled: boolean; is_superuser: boolean; must_change_password: boolean; trial?: boolean; companies: Company[]; global_permissions: string[] }
 
