@@ -10,7 +10,8 @@ from apps.billing.views import (ChequeInstalmentPlanViewSet, CustomerInvoiceView
                                 PaymentViewSet, VendorBillViewSet)
 from apps.core.views import (AuditLogViewSet, BackupView, BranchViewSet, CompanyApprovalViewSet, CompanyLiteViewSet,
                              CompanyProvisioningViewSet, CompanyViewSetCurrent, CostCenterViewSet, CurrencyViewSet,
-                             ExchangeRateViewSet, ExportXlsxView, NotificationViewSet, PushSubscriptionViewSet)
+                             ExchangeRateViewSet, ExportXlsxView, NotificationViewSet, ProjectViewSet,
+                             PushSubscriptionViewSet)
 from apps.iam import auth_views
 from apps.iam.views import (GlobalPermissionCatalogView, GlobalRoleViewSet, HeartbeatView, PermissionCatalogView,
                             RoleViewSet, TeamActivityViewSet, TeamViewSet, UserViewSet)
@@ -40,6 +41,7 @@ r.register("company", CompanyViewSetCurrent, basename="company")
 r.register("companies", CompanyLiteViewSet, basename="company-lite")
 r.register("exchange-rates", ExchangeRateViewSet)
 r.register("cost-centers", CostCenterViewSet)
+r.register("projects", ProjectViewSet)
 r.register("branches", BranchViewSet)
 r.register("audit-log", AuditLogViewSet)
 r.register("users", UserViewSet, basename="user")

@@ -232,6 +232,20 @@ class CostCenter(CompanyScoped):
         return f"{self.code} {self.name}"
 
 
+class Project(CompanyScoped):
+    """Analytic dimension: project / contract, independent of CostCenter (department/branch)."""
+    code = models.CharField(max_length=20)
+    name = models.CharField(max_length=120)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = [("company", "code")]
+        ordering = ["code"]
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
+
 class Branch(CompanyScoped):
     """A physical/legal branch of a company. Every posted journal entry belongs to exactly one
     branch (see JournalEntry.branch); branch-level reports (trial balance, income statement,

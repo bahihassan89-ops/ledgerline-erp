@@ -26,13 +26,13 @@ from .api import CompanyReadOnlyViewSet, CompanyViewSet
 from .audit import record as audit_record
 from .exceptions import BusinessError
 from .models import (AuditLog, Branch, Company, CompanyModule, CompanySettingsChangeRequest, CompanyState,
-                     CostCenter, Currency, ExchangeRate, Notification, PushSubscription)
+                     CostCenter, Currency, ExchangeRate, Notification, Project, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers import (AuditLogSerializer, B2CEreceiptStatusSerializer, BranchSerializer,
                           CompanyDraftCreateSerializer, CompanyLiteSerializer, CompanyModuleSerializer,
                           CompanyProvisioningSerializer, CompanySerializer, CompanySettingsChangeRequestSerializer,
                           CostCenterSerializer, CurrencySerializer, ExchangeRateSerializer, NotificationSerializer,
-                          PushSubscriptionSerializer, RejectCompanySerializer)
+                          ProjectSerializer, PushSubscriptionSerializer, RejectCompanySerializer)
 
 
 class CurrencyViewSet(viewsets.ModelViewSet):
@@ -119,6 +119,14 @@ class CostCenterViewSet(CompanyViewSet):
     queryset = CostCenter.objects.all()
     serializer_class = CostCenterSerializer
     perms = {"list": "ledger.account.view", "*": "core.costcenter.manage"}
+    search_fields = ["code", "name"]
+    pagination_class = None
+
+
+class ProjectViewSet(CompanyViewSet):
+    queryset = Project.objects.all()
+    serializer_class = ProjectSerializer
+    perms = {"list": "ledger.account.view", "*": "core.project.manage"}
     search_fields = ["code", "name"]
     pagination_class = None
 

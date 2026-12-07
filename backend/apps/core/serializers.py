@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from .models import (AuditLog, B2CEreceiptStatus, Branch, Company, CompanyModule, CompanySettingsChangeRequest,
-                     CompanyType, CostCenter, Currency, ExchangeRate, Notification, PushSubscription)
+                     CompanyType, CostCenter, Currency, ExchangeRate, Notification, Project, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers_base import CompanyScopedSerializer
 
@@ -73,6 +73,12 @@ class CostCenterSerializer(CompanyScopedSerializer):
     class Meta:
         model = CostCenter
         fields = ["id", "code", "name", "parent", "active"]
+
+
+class ProjectSerializer(CompanyScopedSerializer):
+    class Meta:
+        model = Project
+        fields = ["id", "code", "name", "active"]
 
 
 class BranchSerializer(CompanyScopedSerializer):
