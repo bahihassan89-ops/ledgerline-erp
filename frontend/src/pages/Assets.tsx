@@ -8,6 +8,7 @@ import { fmtDate, label, money, num, today } from '../lib/format'
 import { useFetch } from '../lib/hooks'
 
 const STATE_TONE: Record<string, string> = { draft: '', running: 'ok', fully_depreciated: 'info', disposed: 'bad' }
+const AUC_STATE_TONE: Record<string, string> = { in_progress: '', capitalized: 'ok' }
 
 export default function Assets() {
   const { can } = useAuth()
@@ -19,9 +20,12 @@ export default function Assets() {
   const unreg = useFetch<any[]>('/assets/unregistered/')
   const [year, setYear] = useState(new Date().getFullYear())
   const tax = useFetch<any>(tab === 'tax' ? '/assets/tax-depreciation/' : null, { year })
+  const aucs = useFetch<any[]>('/assets-under-construction/')
+  const unattached = useFetch<any[]>('/assets-under-construction/unattached-wip/')
   const [edit, setEdit] = useState<any>(null)
+  const [editAuc, setEditAuc] = useState<any>(null)
   const { run } = useAction()
-  const reload = () => { reg.reload(); all.reload(); unreg.reload() }
+  const reload = () => { reg.reload(); all.reload(); unreg.reload(); aucs.reload(); unattached.reload() }
   const runDep = async () => {
     const d = window.prompt('Post depreciation up to (YYYY-MM-DD):', today())
     if (d) { const r = await run(() => post('/assets/run-depreciation/', { up_to: d })); if (r) { alert(r.entries.length ? `Posted: ${r.entries.join(', ')}` : 'Nothing to post.'); reload() } }
@@ -32,7 +36,8 @@ export default function Assets() {
         actions={<>{can('assets.depreciation.run') && <button onClick={runDep}>Run depreciation</button>}{can('assets.asset.manage') && <button className="primary" onClick={() => setEdit({})}>+ New asset</button>}</>} />
       {regError && <div className="alert bad">{regError}</div>}
       {unreg.data && unreg.data.length > 0 && <div className="alert warn" style={{ marginBottom: 12 }}>{unreg.data.length} fixed-asset purchase(s) on vendor bills are not in the register yet — see the “Unregistered purchases” tab.</div>}
-      <Tabs tabs={[['register', 'Register'], ['all', 'All assets'], ['unreg', 'Unregistered purchases'], ['tax', 'Tax depreciation']]} value={tab} onChange={setTab} />
+      {unattached.data && unattached.data.length > 0 && <div className="alert warn" style={{ marginBottom: 12 }}>{unattached.data.length} vendor-bill cost(s) booked to a construction-WIP account have not been attached to a project yet — see the “Unattached WIP costs” tab.</div>}
+      <Tabs tabs={[['register', 'Register'], ['all', 'All assets'], ['unreg', 'Unregistered purchases'], ['auc', 'Construction in progress'], ['unattached', 'Unattached WIP costs'], ['tax', 'Tax depreciation']]} value={tab} onChange={setTab} />
       {tab === 'register' && <div className="card">
         <div className="toolbar"><label className="row">As of <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label><span style={{ flex: 1 }} />
           {reg.data && <span className={`badge ${reg.data.reconciled ? 'ok' : 'bad'}`}>{reg.data.reconciled ? '✓ Register agrees with GL' : `✗ GL cost ${money(reg.data.gl_cost)} / accumulated ${money(reg.data.gl_accumulated)}`}</span>}</div>
@@ -52,6 +57,17 @@ export default function Assets() {
         { key: 'bill', title: 'Bill' }, { key: 'date', title: 'Date', render: (r) => fmtDate(r.date) }, { key: 'description', title: 'Description' }, { key: 'account', title: 'Account' },
         { key: 'amount', title: 'Amount', num: true, render: (r) => money(r.amount, r.currency) },
         { key: 'x', title: '', render: (r) => can('assets.asset.manage') && <button className="sm primary" onClick={async () => { const a = await run(() => post('/assets/from-bill-line/', { line: r.line }), 'Asset created (draft)'); if (a) { reload(); setEdit(a) } }}>Register asset</button> }]} /></div>}
+      {tab === 'auc' && <div className="card">
+        <div className="toolbar"><span style={{ flex: 1 }} />{can('assets.asset.manage') && <button className="primary" onClick={() => setEditAuc({})}>+ New construction project</button>}</div>
+        <DataTable rows={aucs.data} empty="No construction-in-progress projects yet." onRow={setEditAuc} cols={[
+          { key: 'code', title: 'Code', render: (r) => <span className="mono">{r.code}</span> }, { key: 'name', title: 'Project' },
+          { key: 'target_category_name', title: 'Will become' }, { key: 'wip_account_label', title: 'WIP account' },
+          { key: 'accumulated_cost', title: 'Accumulated cost', num: true, render: (r) => money(r.accumulated_cost) },
+          { key: 'state', title: 'State', render: (r) => <span className={`badge ${AUC_STATE_TONE[r.state]}`}>{label(r.state)}{r.capitalized_asset_code && ` → ${r.capitalized_asset_code}`}</span> }]} />
+      </div>}
+      {tab === 'unattached' && <div className="card"><DataTable rows={unattached.data} empty="No unattached construction costs." cols={[
+        { key: 'bill', title: 'Bill' }, { key: 'date', title: 'Date', render: (r) => fmtDate(r.date) }, { key: 'description', title: 'Description' }, { key: 'account', title: 'Account' },
+        { key: 'amount', title: 'Amount', num: true, render: (r) => money(r.amount, r.currency) }]} /></div>}
       {tab === 'tax' && <div className="card">
         <div className="toolbar"><label className="row">Tax year <input type="number" style={{ width: 100 }} value={year} onChange={(e) => setYear(Number(e.target.value))} /></label></div>
         <DataTable rows={tax.data?.rows} cols={[{ key: 'category', title: 'Category' }, { key: 'tax_method', title: 'Tax method', render: (r) => label(r.tax_method) }, { key: 'tax_rate_pct', title: 'Rate', num: true, render: (r) => `${num(r.tax_rate_pct)}%` },
@@ -60,6 +76,7 @@ export default function Assets() {
         {tax.data && <div className="card-body muted">{tax.data.note}</div>}
       </div>}
       {edit && <AssetForm initial={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload() }} />}
+      {editAuc && <AucForm initial={editAuc} unattached={unattached.data} reloadUnattached={unattached.reload} onClose={() => setEditAuc(null)} onSaved={() => { setEditAuc(null); reload() }} />}
     </>
   )
 }
@@ -118,6 +135,67 @@ function AssetForm({ initial, onClose, onSaved }: any) {
         <div style={{ maxHeight: 260, overflow: 'auto' }}><DataTable rows={sched.data} cols={[{ key: 'date', title: 'Month', render: (l) => fmtDate(l.date) }, { key: 'amount', title: 'Depreciation', num: true, render: (l) => money(l.amount) }, { key: 'posted', title: 'Status', render: (l) => l.posted ? <span className="badge ok">{l.entry_number}</span> : <span className="badge">planned</span> }]} /></div></div>}
       {f.id && <Attachments type="assets.asset" id={f.id} canEdit={can('assets.asset.manage')} />}
       {disp && <DisposeDialog asset={f} onClose={() => setDisp(false)} onDone={() => { setDisp(false); onSaved() }} />}
+    </Modal>
+  )
+}
+
+function AucForm({ initial, unattached, reloadUnattached, onClose, onSaved }: any) {
+  const { can } = useAuth()
+  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', wip_account: null, target_category: null, cost_center: null, start_date: today(), notes: '', state: 'in_progress', ...initial })
+  const costLines = useFetch<any[]>(f.id ? `/assets-under-construction/${f.id}/cost-lines/` : null)
+  const [capDate, setCapDate] = useState(today())
+  const [capCode, setCapCode] = useState('')
+  const { run, busy } = useAction()
+  const set = (k: string, v: any) => setF({ ...f, [k]: v })
+  const inProgress = f.state === 'in_progress'
+  const matching = (unattached || []).filter((l: any) => !f.wip_account || l.account_id === f.wip_account)
+  const save = async () => {
+    const { id, accumulated_cost, target_category_name, wip_account_label, capitalized_asset_code, state, ...b } = f
+    void accumulated_cost; void target_category_name; void wip_account_label; void capitalized_asset_code; void state
+    const r = await run(() => (id ? patch(`/assets-under-construction/${id}/`, b) : post('/assets-under-construction/', b)), 'Saved'); if (r) setF(r); return r
+  }
+  const attach = async (line: number) => { const r = await run(() => post(`/assets-under-construction/${f.id}/attach-cost/`, { line }), 'Attached'); if (r) { setF(r); costLines.reload(); reloadUnattached() } }
+  const capitalize = async () => {
+    const r = await run(() => post(`/assets-under-construction/${f.id}/capitalize/`, { date: capDate, code: capCode || undefined }), 'Capitalized — the asset is now in the fixed-asset register')
+    if (r) onSaved()
+  }
+  return (
+    <Modal wide title={f.id ? `${f.code} ${f.name}` : 'New construction project'} onClose={onClose}
+      footer={<>{can('assets.asset.manage') && inProgress && <button disabled={busy} onClick={async () => { await save() }}>Save</button>}<span style={{ flex: 1 }} /></>}>
+      {!inProgress && <div className="alert ok">Capitalized on {fmtDate(f.capitalized_date)} as asset {f.capitalized_asset_code}.</div>}
+      <div className="grid form">
+        <Field label="Code"><input className="mono" value={f.code} onChange={(e) => set('code', e.target.value)} disabled={!inProgress} /></Field>
+        <Field label="Name"><input value={f.name} onChange={(e) => set('name', e.target.value)} disabled={!inProgress} /></Field>
+        <Field label="الاسم بالعربية"><input dir="rtl" value={f.name_ar} onChange={(e) => set('name_ar', e.target.value)} disabled={!inProgress} /></Field>
+        <Field label="WIP account" hint="Where vendor bills for this project are booked"><AccountSelect value={f.wip_account} onChange={(v) => set('wip_account', v)} filter={(a) => a.account_type === 'capital_wip'} disabled={!inProgress} /></Field>
+        <Field label="Will become" hint="Fixed-asset category once capitalized"><SimpleSelect allowEmpty={false} path="/asset-categories/" labelOf={(c: any) => c.name} value={f.target_category} onChange={(v) => set('target_category', v)} disabled={!inProgress} /></Field>
+        <Field label="Cost center"><CostCenterSelect value={f.cost_center} onChange={(v) => set('cost_center', v)} /></Field>
+        <Field label="Start date"><input type="date" value={f.start_date} onChange={(e) => set('start_date', e.target.value)} disabled={!inProgress} /></Field>
+      </div>
+      <Field label="Notes"><textarea rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+      {f.id && <div className="card" style={{ marginTop: 10 }}>
+        <div className="card-head"><h3>Costs attached</h3><span className="muted">Accumulated {money(f.accumulated_cost)}</span></div>
+        <DataTable rows={costLines.data} empty="No costs attached yet." cols={[
+          { key: 'bill', title: 'Bill' }, { key: 'date', title: 'Date', render: (l) => fmtDate(l.date) }, { key: 'description', title: 'Description' },
+          { key: 'amount', title: 'Amount', num: true, render: (l) => money(l.amount, l.currency) }]} />
+        {inProgress && can('assets.asset.manage') && matching.length > 0 && <div className="card-body">
+          <div className="muted" style={{ marginBottom: 6 }}>Unattached bill costs on this WIP account:</div>
+          <DataTable rows={matching} cols={[
+            { key: 'bill', title: 'Bill' }, { key: 'description', title: 'Description' },
+            { key: 'amount', title: 'Amount', num: true, render: (l: any) => money(l.amount, l.currency) },
+            { key: 'x', title: '', render: (l: any) => <button className="sm primary" onClick={() => attach(l.line)}>Attach</button> }]} />
+        </div>}
+      </div>}
+      {f.id && inProgress && can('assets.asset.manage') && <div className="card" style={{ marginTop: 10 }}>
+        <div className="card-head"><h3>Capitalize</h3></div>
+        <div className="card-body">
+          <div className="grid form">
+            <Field label="In-service date"><input type="date" value={capDate} onChange={(e) => setCapDate(e.target.value)} /></Field>
+            <Field label="Asset code" hint="Empty = auto-numbered"><input className="mono" value={capCode} onChange={(e) => setCapCode(e.target.value)} /></Field>
+          </div>
+          <button className="primary" disabled={busy || num(f.accumulated_cost) <= 0} onClick={capitalize}>Capitalize to fixed asset</button>
+        </div>
+      </div>}
     </Modal>
   )
 }
