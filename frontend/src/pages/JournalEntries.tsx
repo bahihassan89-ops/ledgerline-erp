@@ -7,9 +7,11 @@ import { del, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, label, money, num, today } from '../lib/format'
 import { useFetch, useOptions } from '../lib/hooks'
+import { useLang } from '../lib/i18n'
 
 export default function JournalEntries() {
   const [sp, setSp] = useSearchParams()
+  const { t, dir } = useLang()
   const [q, setQ] = useState('')
   const state = sp.get('state') || ''
   const [page, setPage] = useState(1)
@@ -18,29 +20,30 @@ export default function JournalEntries() {
   const { can, company } = useAuth()
   return (
     <>
-      <PageHead title="Journal Entries" sub="Every posting in the general ledger. Posted entries are permanent; corrections are made by reversal."
-        actions={can('ledger.entry.create') && <button className="primary" onClick={() => setOpen({})}>+ New journal entry</button>} />
+      <PageHead title={t('Journal Entries', 'قيود اليومية')} sub={t('Every posting in the general ledger. Posted entries are permanent; corrections are made by reversal.',
+                                                                      'كل ترحيل في الأستاذ العام. القيود المُرحَّلة نهائية؛ تُصحَّح عن طريق العكس.')}
+        actions={can('ledger.entry.create') && <button className="primary" onClick={() => setOpen({})}>{t('+ New journal entry', '+ قيد يومية جديد')}</button>} />
       {error && <div className="alert bad">{error}</div>}
       <div className="card">
         <div className="toolbar">
-          <input placeholder="Search number, reference, narration…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} />
+          <input placeholder={t('Search number, reference, narration…', 'ابحث بالرقم، المرجع، البيان…')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} />
           <select value={state} onChange={(e) => { setSp(e.target.value ? { state: e.target.value } : {}); setPage(1) }}>
-            <option value="">All states</option><option value="draft">Draft</option><option value="to_approve">Waiting approval</option><option value="approved">Approved</option><option value="posted">Posted</option>
+            <option value="">{t('All states', 'كل الحالات')}</option><option value="draft">{t('Draft', 'مسودة')}</option><option value="to_approve">{t('Waiting approval', 'بانتظار الاعتماد')}</option><option value="approved">{t('Approved', 'معتمد')}</option><option value="posted">{t('Posted', 'مُرحَّل')}</option>
           </select>
-          <span className="muted">{data?.count ?? 0} entries</span>
+          <span className="muted">{t(`${data?.count ?? 0} entries`, `${data?.count ?? 0} قيد`)}</span>
         </div>
         <DataTable rows={data?.results} onRow={(r) => setOpen(r)} cols={[
-          { key: 'date', title: 'Date', render: (r) => fmtDate(r.date) },
-          { key: 'number', title: 'Number', render: (r) => <span className="mono">{r.number || '—'}</span> },
-          { key: 'journal_code', title: 'Journal' },
-          { key: 'reference', title: 'Reference' },
-          { key: 'narration', title: 'Narration', render: (r) => <span title={r.narration}>{r.narration?.slice(0, 60)}</span> },
-          { key: 'source_type', title: 'Source', render: (r) => r.source_type ? <span className="badge">{label(r.source_type)}</span> : <span className="muted">Manual</span> },
-          { key: 'total', title: `Amount (${company?.base_currency})`, num: true, render: (r) => money(r.state === 'posted' ? r.total_debit : r.lines.reduce((s: number, l: any) => s + num(l.debit), 0)) },
-          { key: 'state', title: 'State', render: (r) => <>{<StateBadge state={r.state} />} {r.reversed_by && <span className="badge warn">Reversed</span>} {r.reversal_of && <span className="badge">Reversal</span>}</> },
+          { key: 'date', title: t('Date', 'التاريخ'), render: (r) => fmtDate(r.date) },
+          { key: 'number', title: t('Number', 'الرقم'), render: (r) => <span className="mono">{r.number || '—'}</span> },
+          { key: 'journal_code', title: t('Journal', 'الدفتر') },
+          { key: 'reference', title: t('Reference', 'المرجع') },
+          { key: 'narration', title: t('Narration', 'البيان'), render: (r) => <span title={r.narration}>{r.narration?.slice(0, 60)}</span> },
+          { key: 'source_type', title: t('Source', 'المصدر'), render: (r) => r.source_type ? <span className="badge">{label(r.source_type)}</span> : <span className="muted">{t('Manual', 'يدوي')}</span> },
+          { key: 'total', title: t(`Amount (${company?.base_currency})`, `المبلغ (${company?.base_currency})`), num: true, render: (r) => money(r.state === 'posted' ? r.total_debit : r.lines.reduce((s: number, l: any) => s + num(l.debit), 0)) },
+          { key: 'state', title: t('State', 'الحالة'), render: (r) => <>{<StateBadge state={r.state} />} {r.reversed_by && <span className="badge warn">{t('Reversed', 'معكوس')}</span>} {r.reversal_of && <span className="badge">{t('Reversal', 'عكس')}</span>}</> },
         ]} />
         {data && data.count > 50 && <div className="toolbar" style={{ borderTop: '1px solid var(--border)', borderBottom: 0 }}>
-          <button disabled={!data.previous} onClick={() => setPage(page - 1)}>← Prev</button><span>Page {page}</span><button disabled={!data.next} onClick={() => setPage(page + 1)}>Next →</button></div>}
+          <button disabled={!data.previous} onClick={() => setPage(page - 1)}>{dir === 'rtl' ? t('← Prev', 'التالي →') : t('← Prev', '← السابق')}</button><span>{t(`Page ${page}`, `صفحة ${page}`)}</span><button disabled={!data.next} onClick={() => setPage(page + 1)}>{dir === 'rtl' ? t('Next →', '← السابق') : t('Next →', 'التالي →')}</button></div>}
       </div>
       {open && <EntryEditor entry={open.id ? open : null} onClose={() => setOpen(null)} onChanged={() => { reload() }} />}
     </>
@@ -52,6 +55,7 @@ const blank = (): Line => ({ account: null, partner: null, description: '', debi
 
 export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose: () => void; onChanged: () => void }) {
   const { can, company } = useAuth()
+  const { t } = useLang()
   const [e, setE] = useState<any>(entry)
   const editable = !e || (e.state === 'draft' && !e.source_type)
   const [h, setH] = useState<any>(() => ({ journal: e?.journal ?? null, date: e?.date ?? today(), reference: e?.reference ?? '', narration: e?.narration ?? '', currency: e?.currency ?? company?.base_currency, rate: e && e.currency !== company?.base_currency ? e.rate : '', auto_reverse_date: e?.auto_reverse_date ?? null }))
@@ -68,51 +72,51 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
 
   const body = () => ({ ...h, rate: foreign && h.rate ? h.rate : undefined, lines: lines.filter((l) => l.account && (num(l.debit) || num(l.credit))).map((l) => ({ ...l, debit: l.debit || '0', credit: l.credit || '0' })) })
   const save = async () => {
-    const r = await run(() => e ? put(`/journal-entries/${e.id}/`, body()) : post('/journal-entries/', body()), 'Draft saved')
+    const r = await run(() => e ? put(`/journal-entries/${e.id}/`, body()) : post('/journal-entries/', body()), t('Draft saved', 'تم حفظ المسودة'))
     if (r) { setE(r); onChanged() }
     return r
   }
   const doPost = async () => {
     const saved = editable ? await save() : e
     if (!saved) return
-    const r = await run(() => post(`/journal-entries/${saved.id}/post/`), 'Posted')
+    const r = await run(() => post(`/journal-entries/${saved.id}/post/`), t('Posted', 'مُرحَّل'))
     if (r) { setE(r); onChanged() }
   }
   const reverse = async () => {
-    const reason = window.prompt('Reason for reversal (recorded in the audit trail):')
+    const reason = window.prompt(t('Reason for reversal (recorded in the audit trail):', 'سبب العكس (يُسجَّل في سجل المراجعة):'))
     if (!reason) return
-    const r = await run(() => post(`/journal-entries/${e.id}/reverse/`, { reason }), 'Reversal posted')
+    const r = await run(() => post(`/journal-entries/${e.id}/reverse/`, { reason }), t('Reversal posted', 'تم ترحيل العكس'))
     if (r) { onChanged(); setE(r) }
   }
-  const remove = async () => { if (window.confirm('Delete this draft?') && await run(() => del(`/journal-entries/${e.id}/`), 'Draft deleted') !== undefined) { onChanged(); onClose() } }
+  const remove = async () => { if (window.confirm(t('Delete this draft?', 'حذف هذه المسودة؟')) && await run(() => del(`/journal-entries/${e.id}/`), t('Draft deleted', 'تم حذف المسودة')) !== undefined) { onChanged(); onClose() } }
 
   return (
-    <Modal wide title={<>{e?.number || (e ? `Draft entry #${e.id}` : 'New journal entry')} {e && <StateBadge state={e.state} />}</>} onClose={onClose}
+    <Modal wide title={<>{e?.number || (e ? t(`Draft entry #${e.id}`, `مسودة قيد #${e.id}`) : t('New journal entry', 'قيد يومية جديد'))} {e && <StateBadge state={e.state} />}</>} onClose={onClose}
       footer={<>
-        {e && editable && can('ledger.entry.create') && <button className="danger" onClick={remove}>Delete draft</button>}
+        {e && editable && can('ledger.entry.create') && <button className="danger" onClick={remove}>{t('Delete draft', 'حذف المسودة')}</button>}
         <span style={{ flex: 1 }} />
-        {e?.state === 'posted' && !e.reversed_by && !e.reversal_of && !e.source_type && can('ledger.entry.reverse') && <button onClick={reverse}>Reverse entry</button>}
-        {editable && can('ledger.entry.create') && <button disabled={busy} onClick={save}>Save draft</button>}
-        {(editable || e?.state === 'approved') && can('ledger.entry.post') && <button className="primary" disabled={busy || (editable && (diff !== 0 || totD === 0))} onClick={doPost}>Post entry</button>}
+        {e?.state === 'posted' && !e.reversed_by && !e.reversal_of && !e.source_type && can('ledger.entry.reverse') && <button onClick={reverse}>{t('Reverse entry', 'عكس القيد')}</button>}
+        {editable && can('ledger.entry.create') && <button disabled={busy} onClick={save}>{t('Save draft', 'حفظ كمسودة')}</button>}
+        {(editable || e?.state === 'approved') && can('ledger.entry.post') && <button className="primary" disabled={busy || (editable && (diff !== 0 || totD === 0))} onClick={doPost}>{t('Post entry', 'ترحيل القيد')}</button>}
       </>}>
-      {e?.state === 'to_approve' && <div className="alert warn">This entry exceeds an approval threshold and is waiting in the Approvals inbox.</div>}
-      {e?.source_type && <div className="alert info">Generated automatically by a {label(e.source_type)} — change the source document instead.</div>}
-      {e?.reversal_of_number && <div className="alert info">This is the reversal of {e.reversal_of_number}.</div>}
-      {e?.reversed_by && <div className="alert warn">Reversed by {e.reversed_by.number}.</div>}
+      {e?.state === 'to_approve' && <div className="alert warn">{t('This entry exceeds an approval threshold and is waiting in the Approvals inbox.', 'يتجاوز هذا القيد حد الاعتماد وهو بانتظار في صندوق الموافقات.')}</div>}
+      {e?.source_type && <div className="alert info">{t(`Generated automatically by a ${label(e.source_type)} — change the source document instead.`, `تم إنشاؤه تلقائيًا بواسطة ${label(e.source_type)} — عدِّل المستند المصدر بدلًا من ذلك.`)}</div>}
+      {e?.reversal_of_number && <div className="alert info">{t(`This is the reversal of ${e.reversal_of_number}.`, `هذا هو عكس ${e.reversal_of_number}.`)}</div>}
+      {e?.reversed_by && <div className="alert warn">{t(`Reversed by ${e.reversed_by.number}.`, `تم عكسه بواسطة ${e.reversed_by.number}.`)}</div>}
       {e?.id && <Attachments type="ledger.journalentry" id={e.id} canEdit={can('ledger.entry.create')} />}
       <div className="grid form">
-        <Field label="Journal"><JournalSelect types={['general', 'bank', 'cash']} value={h.journal} onChange={(v) => setH({ ...h, journal: v })} disabled={!editable} /></Field>
-        <Field label="Date"><input type="date" value={h.date} onChange={(ev) => setH({ ...h, date: ev.target.value })} disabled={!editable} /></Field>
-        <Field label="Currency"><CurrencySelect value={h.currency} onChange={(v) => setH({ ...h, currency: v })} disabled={!editable} /></Field>
-        {foreign && <Field label={`Rate (1 ${h.currency} = ? ${company?.base_currency})`} hint="Leave empty to use the rate table"><input className="num" value={h.rate} onChange={(ev) => setH({ ...h, rate: ev.target.value })} disabled={!editable} /></Field>}
-        <Field label="Reference"><input value={h.reference} onChange={(ev) => setH({ ...h, reference: ev.target.value })} disabled={!editable} /></Field>
-        <Field label="Auto-reverse on" hint="Accruals: reversal posted automatically"><input type="date" value={h.auto_reverse_date || ''} onChange={(ev) => setH({ ...h, auto_reverse_date: ev.target.value || null })} disabled={!editable} /></Field>
+        <Field label={t('Journal', 'الدفتر')}><JournalSelect types={['general', 'bank', 'cash']} value={h.journal} onChange={(v) => setH({ ...h, journal: v })} disabled={!editable} /></Field>
+        <Field label={t('Date', 'التاريخ')}><input type="date" value={h.date} onChange={(ev) => setH({ ...h, date: ev.target.value })} disabled={!editable} /></Field>
+        <Field label={t('Currency', 'العملة')}><CurrencySelect value={h.currency} onChange={(v) => setH({ ...h, currency: v })} disabled={!editable} /></Field>
+        {foreign && <Field label={t(`Rate (1 ${h.currency} = ? ${company?.base_currency})`, `سعر الصرف (1 ${h.currency} = ؟ ${company?.base_currency})`)} hint={t('Leave empty to use the rate table', 'اتركه فارغًا لاستخدام جدول أسعار الصرف')}><input className="num" value={h.rate} onChange={(ev) => setH({ ...h, rate: ev.target.value })} disabled={!editable} /></Field>}
+        <Field label={t('Reference', 'المرجع')}><input value={h.reference} onChange={(ev) => setH({ ...h, reference: ev.target.value })} disabled={!editable} /></Field>
+        <Field label={t('Auto-reverse on', 'عكس تلقائي في')} hint={t('Accruals: reversal posted automatically', 'المستحقات: يُرحَّل العكس تلقائيًا')}><input type="date" value={h.auto_reverse_date || ''} onChange={(ev) => setH({ ...h, auto_reverse_date: ev.target.value || null })} disabled={!editable} /></Field>
       </div>
-      <Field label="Narration (explain the entry for auditors)"><textarea rows={2} value={h.narration} onChange={(ev) => setH({ ...h, narration: ev.target.value })} disabled={!editable} /></Field>
+      <Field label={t('Narration (explain the entry for auditors)', 'البيان (اشرح القيد للمراجعين)')}><textarea rows={2} value={h.narration} onChange={(ev) => setH({ ...h, narration: ev.target.value })} disabled={!editable} /></Field>
       <div className="card">
         <div className="table-wrap">
           <table className="data lines">
-            <thead><tr><th style={{ width: '26%' }}>Account</th><th>Partner</th><th>Description</th><th>Cost center</th><th>Project</th><th className="num">Debit</th><th className="num">Credit</th><th /></tr></thead>
+            <thead><tr><th style={{ width: '26%' }}>{t('Account', 'الحساب')}</th><th>{t('Partner', 'الطرف')}</th><th>{t('Description', 'الوصف')}</th><th>{t('Cost center', 'مركز التكلفة')}</th><th>{t('Project', 'المشروع')}</th><th className="num">{t('Debit', 'مدين')}</th><th className="num">{t('Credit', 'دائن')}</th><th /></tr></thead>
             <tbody>{lines.map((l, i) => {
               const a = l.account ? accById[l.account] : null
               return (
@@ -124,19 +128,19 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
                   <td><ProjectSelect value={l.project} onChange={(v) => setLine(i, 'project', v)} disabled={!editable} /></td>
                   <td className="num"><input className="num" inputMode="decimal" value={l.debit} onChange={(ev) => setLine(i, 'debit', ev.target.value.replace(/[^\d.]/g, ''))} disabled={!editable} /></td>
                   <td className="num"><input className="num" inputMode="decimal" value={l.credit} onChange={(ev) => setLine(i, 'credit', ev.target.value.replace(/[^\d.]/g, ''))} disabled={!editable} /></td>
-                  <td>{editable && lines.length > 2 && <button className="sm ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label="Remove line">✕</button>}</td>
+                  <td>{editable && lines.length > 2 && <button className="sm ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={t('Remove line', 'حذف السطر')}>✕</button>}</td>
                 </tr>)
             })}</tbody>
           </table>
         </div>
         <div className="balance-bar">
-          {editable && <button className="sm" style={{ marginRight: 'auto' }} onClick={() => setLines([...lines, blank()])}>+ Add line</button>}
-          <span>Total debit <b>{money(totD)}</b></span><span>Total credit <b>{money(totC)}</b></span>
-          <span className={diff === 0 && totD ? 'ok' : 'bad'}>{diff === 0 && totD ? '✓ Balanced' : `Out of balance ${money(diff)}`}</span>
+          {editable && <button className="sm" style={{ marginInlineEnd: 'auto' }} onClick={() => setLines([...lines, blank()])}>{t('+ Add line', '+ إضافة سطر')}</button>}
+          <span>{t('Total debit', 'إجمالي المدين')} <b>{money(totD)}</b></span><span>{t('Total credit', 'إجمالي الدائن')} <b>{money(totC)}</b></span>
+          <span className={diff === 0 && totD ? 'ok' : 'bad'}>{diff === 0 && totD ? t('✓ Balanced', '✓ متوازن') : t(`Out of balance ${money(diff)}`, `غير متوازن ${money(diff)}`)}</span>
         </div>
       </div>
-      {e?.state === 'posted' && <div className="kv"><dt>Posted by</dt><dd>{e.posted_by_name} · {new Date(e.posted_at).toLocaleString()}</dd><dt>Prepared by</dt><dd>{e.created_by_name}</dd>
-        {foreign && <><dt>Base amount</dt><dd>{money(e.total_debit, company?.base_currency)} at rate {num(e.rate)}</dd></>}</div>}
+      {e?.state === 'posted' && <div className="kv"><dt>{t('Posted by', 'رحَّله')}</dt><dd>{e.posted_by_name} · {new Date(e.posted_at).toLocaleString()}</dd><dt>{t('Prepared by', 'أعدَّه')}</dt><dd>{e.created_by_name}</dd>
+        {foreign && <><dt>{t('Base amount', 'المبلغ بالعملة الأساسية')}</dt><dd>{t(`${money(e.total_debit, company?.base_currency)} at rate ${num(e.rate)}`, `${money(e.total_debit, company?.base_currency)} بسعر صرف ${num(e.rate)}`)}</dd></>}</div>}
     </Modal>
   )
 }

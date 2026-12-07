@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom'
 import { get } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, money, num } from '../lib/format'
+import { useLang } from '../lib/i18n'
 
 const TITLES: Record<string, [string, string]> = {
   out_invoice: ['Tax Invoice', 'فاتورة ضريبية'], out_refund: ['Credit Note', 'إشعار دائن'],
@@ -16,6 +17,7 @@ const PATHS: Record<string, string> = { invoices: '/invoices/', bills: '/bills/'
 export default function Print() {
   const { kind = 'invoices', id } = useParams()
   const { company } = useAuth()
+  const { t } = useLang()
   const [doc, setDoc] = useState<any>(null)
   const [co, setCo] = useState<any>(null)
   const [partner, setPartner] = useState<any>(null)
@@ -29,7 +31,7 @@ export default function Print() {
     })
   }, [kind, id])
   useEffect(() => { if (doc && co && partner) setTimeout(() => window.print(), 400) }, [doc, co, partner])
-  if (!doc || !co || !partner) return <div className="empty">Preparing document…</div>
+  if (!doc || !co || !partner) return <div className="empty">{t('Preparing document…', 'جارٍ تحضير المستند…')}</div>
   const [en, ar] = doc.move_type && doc.move_type === 'out_invoice' && doc.origin_invoice ? ['Debit Note', 'إشعار مدين'] : TITLES[doc.move_type || kind]
   const cur = doc.currency
   return (
@@ -54,7 +56,7 @@ export default function Print() {
         .sig { border-top: 1px solid #999; padding-top: 4px; margin-top: 40px; }
         @media print { .noprint { display: none; } .print-page { padding: 0; } }
       `}</style>
-      <div className="noprint" style={{ marginBottom: 12 }}><button onClick={() => window.print()}>Print / Save as PDF</button></div>
+      <div className="noprint" style={{ marginBottom: 12 }}><button onClick={() => window.print()}>{t('Print / Save as PDF', 'طباعة / حفظ كـ PDF')}</button></div>
       <div className="ph">
         <div><h1>{co.legal_name || co.name}</h1>{co.name_ar && <div className="ar" style={{ fontSize: 16, fontWeight: 600 }}>{co.name_ar}</div>}
           <div>{co.address}</div><div>Tax reg. no. / رقم التسجيل الضريبي: <b>{co.tax_number}</b></div>

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import { download, exportXlsx, money, toCSV } from '../lib/format'
+import { useLang } from '../lib/i18n'
 
 // ---------------- toasts ----------------
 type Toast = { id: number; text: string; kind?: 'ok' | 'bad' | '' }
@@ -18,20 +19,22 @@ export const useToast = () => useContext(ToastCtx)
 /** Run an async action with a toast on success/failure. */
 export function useAction() {
   const toast = useToast()
+  const { t } = useLang()
   const [busy, setBusy] = useState(false)
   const run = useCallback(async <T,>(fn: () => Promise<T>, ok?: string): Promise<T | undefined> => {
     setBusy(true)
-    try { const r = await fn(); if (ok) toast(ok, 'ok'); return r } catch (e: any) { toast(e.message || 'Failed', 'bad'); return undefined } finally { setBusy(false) }
-  }, [toast])
+    try { const r = await fn(); if (ok) toast(ok, 'ok'); return r } catch (e: any) { toast(e.message || t('Failed', 'فشلت العملية'), 'bad'); return undefined } finally { setBusy(false) }
+  }, [toast, t])
   return { run, busy }
 }
 
 // ---------------- modal ----------------
 export function Modal({ title, onClose, children, footer, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const { t } = useLang()
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
-        <div className="modal-head"><h2>{title}</h2><span style={{ flex: 1 }} /><button className="ghost" onClick={onClose} aria-label="Close">✕</button></div>
+        <div className="modal-head"><h2>{title}</h2><span style={{ flex: 1 }} /><button className="ghost" onClick={onClose} aria-label={t('Close', 'إغلاق')}>✕</button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -54,8 +57,17 @@ const TONE: Record<string, string> = {
   locked: 'bad', cancelled: 'bad', rejected: 'bad', failed: 'bad',
 }
 const NAMES: Record<string, string> = { to_approve: 'Waiting approval', not_paid: 'Unpaid', draft: 'Draft' }
+const NAMES_AR: Record<string, string> = {
+  to_approve: 'بانتظار الاعتماد', not_paid: 'غير مسدد', draft: 'مسودة', posted: 'مرحّل', paid: 'مسدد',
+  confirmed: 'مؤكد', approved: 'معتمد', done: 'منتهٍ', open: 'مفتوح', sent: 'مُرسل', pending: 'معلّق',
+  partial: 'جزئي', closed: 'مغلق', locked: 'مُقفل', cancelled: 'ملغى', rejected: 'مرفوض', failed: 'فشل',
+}
 export function StateBadge({ state }: { state: string }) {
-  return <span className={`badge ${TONE[state] ?? ''}`}>{NAMES[state] ?? state.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())}</span>
+  const { lang } = useLang()
+  const label = lang === 'ar'
+    ? (NAMES_AR[state] ?? state.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()))
+    : (NAMES[state] ?? state.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()))
+  return <span className={`badge ${TONE[state] ?? ''}`}>{label}</span>
 }
 
 export function Money({ v, cur, d = 2 }: { v: any; cur?: string; d?: number }) {
@@ -64,9 +76,10 @@ export function Money({ v, cur, d = 2 }: { v: any; cur?: string; d?: number }) {
 
 // ---------------- table ----------------
 export type Col<T> = { key: string; title: string; num?: boolean; render?: (r: T) => ReactNode; width?: number | string }
-export function DataTable<T extends Record<string, any>>({ rows, cols, onRow, empty = 'Nothing here yet.', foot }: { rows: T[] | null | undefined; cols: Col<T>[]; onRow?: (r: T) => void; empty?: string; foot?: ReactNode }) {
-  if (!rows) return <div className="empty">Loading…</div>
-  if (!rows.length) return <div className="empty">{empty}</div>
+export function DataTable<T extends Record<string, any>>({ rows, cols, onRow, empty, foot }: { rows: T[] | null | undefined; cols: Col<T>[]; onRow?: (r: T) => void; empty?: string; foot?: ReactNode }) {
+  const { t } = useLang()
+  if (!rows) return <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div>
+  if (!rows.length) return <div className="empty">{empty ?? t('Nothing here yet.', 'لا توجد بيانات بعد.')}</div>
   return (
     <div className="table-wrap">
       <table className="data">
@@ -96,13 +109,14 @@ export function Confirm({ text, onYes, children, className }: { text: string; on
  * export plumbing. */
 export function Export({ name, rows, cols }: { name: string; rows: Record<string, any>[]; cols: { key: string; title: string }[] }) {
   const toast = useToast()
+  const { t } = useLang()
   const [busy, setBusy] = useState(false)
   const xlsx = async () => {
     setBusy(true)
-    try { await exportXlsx(name, rows, cols) } catch (e: any) { toast(e.message || 'Export failed', 'bad') } finally { setBusy(false) }
+    try { await exportXlsx(name, rows, cols) } catch (e: any) { toast(e.message || t('Export failed', 'فشل التصدير'), 'bad') } finally { setBusy(false) }
   }
   return <span className="row" style={{ gap: 6 }}>
-    <button className="sm" onClick={() => download(`${name}.csv`, toCSV(rows, cols))}>Export CSV</button>
-    <button className="sm" disabled={busy} onClick={xlsx}>Export Excel</button>
+    <button className="sm" onClick={() => download(`${name}.csv`, toCSV(rows, cols))}>{t('Export CSV', 'تصدير CSV')}</button>
+    <button className="sm" disabled={busy} onClick={xlsx}>{t('Export Excel', 'تصدير Excel')}</button>
   </span>
 }

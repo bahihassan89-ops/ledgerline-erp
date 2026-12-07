@@ -3,12 +3,16 @@ import { DataTable, Modal, PageHead } from '../components/ui'
 import { get } from '../lib/api'
 import { label } from '../lib/format'
 import { useFetch } from '../lib/hooks'
+import { useLang } from '../lib/i18n'
 
 const STATUS_TONE: Record<string, string> = { online: 'ok', away: 'warn', offline: '' }
 const STATUS_NAME: Record<string, string> = { online: 'Online', away: 'Away', offline: 'Offline' }
+const STATUS_NAME_AR: Record<string, string> = { online: 'متصل', away: 'غائب', offline: 'غير متصل' }
 
 function StatusDot({ status }: { status: string }) {
-  return <span className={`badge ${STATUS_TONE[status] ?? ''}`}>{STATUS_NAME[status] ?? label(status)}</span>
+  const { lang } = useLang()
+  const names = lang === 'ar' ? STATUS_NAME_AR : STATUS_NAME
+  return <span className={`badge ${STATUS_TONE[status] ?? ''}`}>{names[status] ?? label(status)}</span>
 }
 
 function fmtMinutes(m: number) {
@@ -22,6 +26,7 @@ function Kpi({ label, value }: { label: string; value: string | number }) {
 }
 
 export default function TeamActivity() {
+  const { t } = useLang()
   const { data, error, reload } = useFetch<any[]>('/team-activity/')
   const rows = data || []
   const [hist, setHist] = useState<{ user: any; events: any[] | null } | null>(null)
@@ -53,30 +58,30 @@ export default function TeamActivity() {
 
   return (
     <>
-      <PageHead title="Team Activity" sub="Who's online, which company and module they're working in, and active hours today. Live, refreshes automatically." />
+      <PageHead title={t('Team Activity', 'نشاط الفريق')} sub={t("Who's online, which company and module they're working in, and active hours today. Live, refreshes automatically.", 'من المتصل حالياً، وأي شركة ووحدة يعمل عليها، وساعات النشاط اليوم. مباشر، يتحدث تلقائياً.')} />
       {error && <div className="alert bad">{error}</div>}
       <div className="grid kpi" style={{ marginBottom: 16 }}>
-        <Kpi label="Online now" value={kpis.online} />
-        <Kpi label="Companies with active users" value={kpis.companies} />
-        <Kpi label="Avg active time today" value={fmtMinutes(kpis.avgActive)} />
-        <Kpi label="Longest idle (signed in)" value={fmtMinutes(kpis.longestIdle)} />
+        <Kpi label={t('Online now', 'متصل الآن')} value={kpis.online} />
+        <Kpi label={t('Companies with active users', 'شركات لديها مستخدمون نشطون')} value={kpis.companies} />
+        <Kpi label={t('Avg active time today', 'متوسط وقت النشاط اليوم')} value={fmtMinutes(kpis.avgActive)} />
+        <Kpi label={t('Longest idle (signed in)', 'أطول فترة خمول (متصل)')} value={fmtMinutes(kpis.longestIdle)} />
       </div>
 
-      <div className="card"><DataTable rows={rows} onRow={openHistory} empty="No presence data yet." cols={[
-        { key: 'full_name', title: 'User' },
-        { key: 'company_name', title: 'Company', render: (r) => r.company_name || '—' },
-        { key: 'module_code', title: 'Module', render: (r) => r.module_code ? label(r.module_code) : '—' },
-        { key: 'section', title: 'Section', render: (r) => r.section || '—' },
-        { key: 'status', title: 'Status', render: (r) => <StatusDot status={r.status} /> },
-        { key: 'active_today_minutes', title: 'Active today', render: (r) => fmtMinutes(r.active_today_minutes) },
-        { key: 'last_heartbeat', title: 'Last seen', render: (r) => r.last_heartbeat ? new Date(r.last_heartbeat).toLocaleString() : '—' },
-      ]} foot={<tr><td colSpan={7}><button className="sm" onClick={() => reload()}>Refresh</button></td></tr>} /></div>
+      <div className="card"><DataTable rows={rows} onRow={openHistory} empty={t('No presence data yet.', 'لا توجد بيانات حضور بعد.')} cols={[
+        { key: 'full_name', title: t('User', 'المستخدم') },
+        { key: 'company_name', title: t('Company', 'الشركة'), render: (r) => r.company_name || '—' },
+        { key: 'module_code', title: t('Module', 'الوحدة'), render: (r) => r.module_code ? label(r.module_code) : '—' },
+        { key: 'section', title: t('Section', 'القسم'), render: (r) => r.section || '—' },
+        { key: 'status', title: t('Status', 'الحالة'), render: (r) => <StatusDot status={r.status} /> },
+        { key: 'active_today_minutes', title: t('Active today', 'نشط اليوم'), render: (r) => fmtMinutes(r.active_today_minutes) },
+        { key: 'last_heartbeat', title: t('Last seen', 'آخر ظهور'), render: (r) => r.last_heartbeat ? new Date(r.last_heartbeat).toLocaleString() : '—' },
+      ]} foot={<tr><td colSpan={7}><button className="sm" onClick={() => reload()}>{t('Refresh', 'تحديث')}</button></td></tr>} /></div>
 
-      {hist && <Modal wide title={`${hist.user.full_name} — history`} onClose={() => setHist(null)}>
-        {!hist.events ? <div className="empty">Loading…</div> : !hist.events.length ? <div className="empty">No recorded events yet.</div> : (
+      {hist && <Modal wide title={`${hist.user.full_name} — ${t('history', 'السجل')}`} onClose={() => setHist(null)}>
+        {!hist.events ? <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div> : !hist.events.length ? <div className="empty">{t('No recorded events yet.', 'لا توجد أحداث مسجّلة بعد.')}</div> : (
           <div className="table-wrap">
             <table className="data">
-              <thead><tr><th>When</th><th>Event</th><th>Company</th><th>Module</th><th>Section</th></tr></thead>
+              <thead><tr><th>{t('When', 'الوقت')}</th><th>{t('Event', 'الحدث')}</th><th>{t('Company', 'الشركة')}</th><th>{t('Module', 'الوحدة')}</th><th>{t('Section', 'القسم')}</th></tr></thead>
               <tbody>{hist.events.map((e) => (
                 <tr key={e.id}>
                   <td>{new Date(e.at).toLocaleString()}</td>

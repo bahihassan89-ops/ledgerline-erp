@@ -3,12 +3,13 @@ import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../com
 import { get, post } from '../lib/api'
 import { fmtDate, label } from '../lib/format'
 import { useFetch } from '../lib/hooks'
+import { useLang } from '../lib/i18n'
 
-const COMPANY_TYPES: [string, string][] = [
-  ['manufacturing', 'Manufacturing'], ['trading', 'Trading'], ['services', 'Services'],
-  ['agriculture', 'Agriculture'], ['other', 'Other'],
+const COMPANY_TYPES: [string, string, string][] = [
+  ['manufacturing', 'Manufacturing', 'صناعة'], ['trading', 'Trading', 'تجارة'], ['services', 'Services', 'خدمات'],
+  ['agriculture', 'Agriculture', 'زراعة'], ['other', 'Other', 'أخرى'],
 ]
-const STEPS: [string, string][] = [['basic', 'Basic info'], ['modules', 'Modules'], ['team', 'Team & approval limits'], ['review', 'Review & submit']]
+const STEPS: [string, string, string][] = [['basic', 'Basic info', 'معلومات أساسية'], ['modules', 'Modules', 'الوحدات'], ['team', 'Team & approval limits', 'الفريق وحدود الاعتماد'], ['review', 'Review & submit', 'مراجعة وإرسال']]
 
 function blankForm() {
   return { name: '', name_ar: '', code: '', company_type: 'trading', country: '', currency: '', vat: '', fy_start_month: 1, year: new Date().getFullYear() }
@@ -19,6 +20,7 @@ function blankEmp() {
 
 // ------------------------------------------------------------------ provisioning wizard
 export function CompanyProvisioning() {
+  const { t } = useLang()
   const { data, error, reload } = useFetch<any>('/company-provisioning/', { page_size: 500 })
   const rows = Array.isArray(data) ? data : data?.results
   const registry = useFetch<any[]>('/company-provisioning/module-registry/')
@@ -35,12 +37,12 @@ export function CompanyProvisioning() {
 
   const createDraft = async () => {
     const body = { ...wiz.form, vat: wiz.form.vat === '' ? null : wiz.form.vat, currency: wiz.form.currency || null }
-    const r = await run(() => post('/company-provisioning/', body), 'Draft company created')
+    const r = await run(() => post('/company-provisioning/', body), t('Draft company created', 'تم إنشاء مسودة الشركة'))
     if (r) { reload(); const m = await get(`/company-provisioning/${r.id}/modules/`); setWiz({ company: r, step: 'modules', form: null, modules: m }) }
   }
   const saveModules = async () => {
     const codes = wiz.modules.filter((m: any) => m.enabled).map((m: any) => m.module_code)
-    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/modules/`, { module_codes: codes }), 'Modules saved')
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/modules/`, { module_codes: codes }), t('Modules saved', 'تم حفظ الوحدات'))
     if (r) {
       const [employees, roles] = await Promise.all([
         get(`/company-provisioning/${wiz.company.id}/employees/`),
@@ -50,82 +52,83 @@ export function CompanyProvisioning() {
     }
   }
   const addEmployee = async () => {
-    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/employees/`, wiz.newEmp), 'Employee added')
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/employees/`, wiz.newEmp), t('Employee added', 'تمت إضافة الموظف'))
     if (r) setWiz({ ...wiz, employees: r, newEmp: blankEmp() })
   }
   const setRoleLimit = (id: number, value: string) =>
     setWiz({ ...wiz, roles: wiz.roles.map((r: any) => r.id === id ? { ...r, approval_limit: value === '' ? null : value } : r) })
   const saveRoleLimit = async (role: any) => {
-    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/roles/`, { role_id: role.id, approval_limit: role.approval_limit }), 'Approval limit saved')
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/roles/`, { role_id: role.id, approval_limit: role.approval_limit }), t('Approval limit saved', 'تم حفظ حد الاعتماد'))
     if (r) setWiz({ ...wiz, roles: r })
   }
   const submit = async () => {
-    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/submit/`), 'Submitted for CEO approval')
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/submit/`), t('Submitted for CEO approval', 'تم الإرسال لاعتماد الرئيس التنفيذي'))
     if (r) { setWiz(null); reload() }
   }
   const toggleModule = (code: string) => setWiz({ ...wiz, modules: wiz.modules.map((m: any) => m.module_code === code ? { ...m, enabled: !m.enabled } : m) })
 
   return (
     <>
-      <PageHead title="Company Provisioning" sub="Configure a new company draft — chart of accounts, modules and team — then submit it for CEO approval before it goes live."
-        actions={<button className="primary" onClick={startNew}>+ New company</button>} />
+      <PageHead title={t('Company Provisioning', 'تهيئة الشركات')} sub={t('Configure a new company draft — chart of accounts, modules and team — then submit it for CEO approval before it goes live.',
+                                                                            'جهّز مسودة شركة جديدة — دليل الحسابات، الوحدات، والفريق — ثم أرسلها لاعتماد الرئيس التنفيذي قبل تفعيلها.')}
+        actions={<button className="primary" onClick={startNew}>{t('+ New company', '+ شركة جديدة')}</button>} />
       {error && <div className="alert bad">{error}</div>}
-      <div className="card"><DataTable rows={rows} onRow={openRow} empty="No companies in progress." cols={[
-        { key: 'name', title: 'Name' }, { key: 'code', title: 'Code', render: (r) => <span className="mono">{r.code}</span> },
-        { key: 'company_type', title: 'Type', render: (r) => label(r.company_type) }, { key: 'country', title: 'Country' },
-        { key: 'state', title: 'State', render: (r) => <StateBadge state={r.state} /> },
-        { key: 'created_at', title: 'Created', render: (r) => fmtDate(r.created_at.slice(0, 10)) },
+      <div className="card"><DataTable rows={rows} onRow={openRow} empty={t('No companies in progress.', 'لا توجد شركات قيد التهيئة.')} cols={[
+        { key: 'name', title: t('Name', 'الاسم') }, { key: 'code', title: t('Code', 'الرمز'), render: (r) => <span className="mono">{r.code}</span> },
+        { key: 'company_type', title: t('Type', 'النوع'), render: (r) => label(r.company_type) }, { key: 'country', title: t('Country', 'الدولة') },
+        { key: 'state', title: t('State', 'الحالة'), render: (r) => <StateBadge state={r.state} /> },
+        { key: 'created_at', title: t('Created', 'تاريخ الإنشاء'), render: (r) => fmtDate(r.created_at.slice(0, 10)) },
       ]} /></div>
 
       {wiz && (
-        <Modal wide title={wiz.company ? wiz.company.name : 'New company'} onClose={() => setWiz(null)}
+        <Modal wide title={wiz.company ? wiz.company.name : t('New company', 'شركة جديدة')} onClose={() => setWiz(null)}
           footer={<>
-            <button onClick={() => setWiz(null)}>Cancel</button>
-            {wiz.step === 'basic' && <button className="primary" disabled={busy || !wiz.form.name || !wiz.form.code} onClick={createDraft}>Create draft</button>}
-            {wiz.step === 'modules' && wiz.modules && <button className="primary" disabled={busy} onClick={saveModules}>Save & continue</button>}
-            {wiz.step === 'team' && <button className="primary" disabled={busy} onClick={() => setWiz({ ...wiz, step: 'review' })}>Continue</button>}
-            {wiz.step === 'review' && <button className="primary" disabled={busy} onClick={submit}>Submit for CEO approval</button>}
+            <button onClick={() => setWiz(null)}>{t('Cancel', 'إلغاء')}</button>
+            {wiz.step === 'basic' && <button className="primary" disabled={busy || !wiz.form.name || !wiz.form.code} onClick={createDraft}>{t('Create draft', 'إنشاء مسودة')}</button>}
+            {wiz.step === 'modules' && wiz.modules && <button className="primary" disabled={busy} onClick={saveModules}>{t('Save & continue', 'حفظ واستمرار')}</button>}
+            {wiz.step === 'team' && <button className="primary" disabled={busy} onClick={() => setWiz({ ...wiz, step: 'review' })}>{t('Continue', 'استمرار')}</button>}
+            {wiz.step === 'review' && <button className="primary" disabled={busy} onClick={submit}>{t('Submit for CEO approval', 'إرسال لاعتماد الرئيس التنفيذي')}</button>}
           </>}>
-          <div className="tabs" style={{ marginBottom: 12 }}>{STEPS.map(([k, l]) => <button key={k} className={wiz.step === k ? 'on' : ''} disabled>{l}</button>)}</div>
+          <div className="tabs" style={{ marginBottom: 12 }}>{STEPS.map(([k, en, ar]) => <button key={k} className={wiz.step === k ? 'on' : ''} disabled>{t(en, ar)}</button>)}</div>
 
           {wiz.step === 'basic' && <div className="grid form">
-            <Field label="Trading name"><input value={wiz.form.name} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, name: e.target.value } })} /></Field>
+            <Field label={t('Trading name', 'الاسم التجاري')}><input value={wiz.form.name} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, name: e.target.value } })} /></Field>
             <Field label="الاسم التجاري بالعربية"><input value={wiz.form.name_ar} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, name_ar: e.target.value } })} /></Field>
-            <Field label="Code" hint="Short, unique, used in record numbering"><input value={wiz.form.code} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, code: e.target.value } })} /></Field>
-            <Field label="Company type"><select value={wiz.form.company_type} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, company_type: e.target.value } })}>{COMPANY_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-            <Field label="Country (ISO 2-letter)"><input value={wiz.form.country} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, country: e.target.value.toUpperCase() } })} /></Field>
-            <Field label="Base currency" hint="Defaults to EGP for Egypt, else USD"><input value={wiz.form.currency} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, currency: e.target.value.toUpperCase() } })} /></Field>
-            <Field label="VAT rate %" hint="Defaults to 14% for Egypt, else 15%"><input className="num" value={wiz.form.vat} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, vat: e.target.value } })} /></Field>
-            <Field label="Fiscal year start month"><select value={wiz.form.fy_start_month} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, fy_start_month: Number(e.target.value) } })}>{Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m}</option>)}</select></Field>
-            <Field label="First fiscal year"><input className="num" value={wiz.form.year} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, year: Number(e.target.value) } })} /></Field>
+            <Field label={t('Code', 'الرمز')} hint={t('Short, unique, used in record numbering', 'قصير وفريد، يُستخدم في ترقيم السجلات')}><input value={wiz.form.code} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, code: e.target.value } })} /></Field>
+            <Field label={t('Company type', 'نوع الشركة')}><select value={wiz.form.company_type} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, company_type: e.target.value } })}>{COMPANY_TYPES.map(([k, en, ar]) => <option key={k} value={k}>{t(en, ar)}</option>)}</select></Field>
+            <Field label={t('Country (ISO 2-letter)', 'الدولة (رمز ISO من حرفين)')}><input value={wiz.form.country} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, country: e.target.value.toUpperCase() } })} /></Field>
+            <Field label={t('Base currency', 'العملة الأساسية')} hint={t('Defaults to EGP for Egypt, else USD', 'الافتراضي جنيه مصري لمصر، وإلا دولار أمريكي')}><input value={wiz.form.currency} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, currency: e.target.value.toUpperCase() } })} /></Field>
+            <Field label={t('VAT rate %', 'نسبة ضريبة القيمة المضافة %')} hint={t('Defaults to 14% for Egypt, else 15%', 'الافتراضي 14% لمصر، وإلا 15%')}><input className="num" value={wiz.form.vat} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, vat: e.target.value } })} /></Field>
+            <Field label={t('Fiscal year start month', 'شهر بدء السنة المالية')}><select value={wiz.form.fy_start_month} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, fy_start_month: Number(e.target.value) } })}>{Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m}</option>)}</select></Field>
+            <Field label={t('First fiscal year', 'أول سنة مالية')}><input className="num" value={wiz.form.year} onChange={(e) => setWiz({ ...wiz, form: { ...wiz.form, year: Number(e.target.value) } })} /></Field>
           </div>}
 
-          {wiz.step === 'modules' && (!wiz.modules ? <div className="empty">Loading…</div> : <div className="grid two">
+          {wiz.step === 'modules' && (!wiz.modules ? <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div> : <div className="grid two">
             {wiz.modules.map((m: any) => <label key={m.module_code} className="check"><input type="checkbox" checked={m.enabled} onChange={() => toggleModule(m.module_code)} />{m.description || label(m.module_code)} <span className="mono muted" style={{ fontSize: 11 }}>{m.module_code}</span></label>)}
-            {!registry.data && <div className="muted">Loading module catalog…</div>}
+            {!registry.data && <div className="muted">{t('Loading module catalog…', 'جارٍ تحميل كتالوج الوحدات…')}</div>}
           </div>)}
 
           {wiz.step === 'team' && <div className="stack">
             <div>
-              <h4>Roles & approval limits</h4>
+              <h4>{t('Roles & approval limits', 'الأدوار وحدود الاعتماد')}</h4>
               <table className="data">
-                <thead><tr><th>Role</th><th>Level</th><th>Approval limit</th><th></th></tr></thead>
+                <thead><tr><th>{t('Role', 'الدور')}</th><th>{t('Level', 'المستوى')}</th><th>{t('Approval limit', 'حد الاعتماد')}</th><th></th></tr></thead>
                 <tbody>
                   {(wiz.roles || []).map((r: any) => (
                     <tr key={r.id}>
                       <td>{r.name}</td>
                       <td>L{r.level}</td>
-                      <td><input className="num" placeholder="Unlimited" value={r.approval_limit ?? ''} onChange={(e) => setRoleLimit(r.id, e.target.value)} /></td>
-                      <td><button disabled={busy} onClick={() => saveRoleLimit(r)}>Save</button></td>
+                      <td><input className="num" placeholder={t('Unlimited', 'غير محدود')} value={r.approval_limit ?? ''} onChange={(e) => setRoleLimit(r.id, e.target.value)} /></td>
+                      <td><button disabled={busy} onClick={() => saveRoleLimit(r)}>{t('Save', 'حفظ')}</button></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             <div>
-              <h4>Team ({(wiz.employees || []).length})</h4>
+              <h4>{t(`Team (${(wiz.employees || []).length})`, `الفريق (${(wiz.employees || []).length})`)}</h4>
               <table className="data">
-                <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Roles</th></tr></thead>
+                <thead><tr><th>{t('Username', 'اسم المستخدم')}</th><th>{t('Name', 'الاسم')}</th><th>{t('Email', 'البريد الإلكتروني')}</th><th>{t('Roles', 'الأدوار')}</th></tr></thead>
                 <tbody>
                   {(wiz.employees || []).map((e: any) => (
                     <tr key={e.id}>
@@ -135,38 +138,38 @@ export function CompanyProvisioning() {
                       <td>{(e.roles || []).map((x: any) => x.name).join(', ')}</td>
                     </tr>
                   ))}
-                  {(wiz.employees || []).length === 0 && <tr><td colSpan={4} className="muted">No one staffed yet.</td></tr>}
+                  {(wiz.employees || []).length === 0 && <tr><td colSpan={4} className="muted">{t('No one staffed yet.', 'لا يوجد أحد مُعيَّن بعد.')}</td></tr>}
                 </tbody>
               </table>
             </div>
             <div>
-              <h4>Add an employee</h4>
+              <h4>{t('Add an employee', 'إضافة موظف')}</h4>
               <div className="grid form">
-                <Field label="Username"><input value={wiz.newEmp.username} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, username: e.target.value } })} /></Field>
-                <Field label="Email"><input value={wiz.newEmp.email} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, email: e.target.value } })} /></Field>
-                <Field label="First name"><input value={wiz.newEmp.first_name} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, first_name: e.target.value } })} /></Field>
-                <Field label="Last name"><input value={wiz.newEmp.last_name} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, last_name: e.target.value } })} /></Field>
-                <Field label="Password"><input type="password" value={wiz.newEmp.password} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, password: e.target.value } })} /></Field>
+                <Field label={t('Username', 'اسم المستخدم')}><input value={wiz.newEmp.username} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, username: e.target.value } })} /></Field>
+                <Field label={t('Email', 'البريد الإلكتروني')}><input value={wiz.newEmp.email} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, email: e.target.value } })} /></Field>
+                <Field label={t('First name', 'الاسم الأول')}><input value={wiz.newEmp.first_name} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, first_name: e.target.value } })} /></Field>
+                <Field label={t('Last name', 'اسم العائلة')}><input value={wiz.newEmp.last_name} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, last_name: e.target.value } })} /></Field>
+                <Field label={t('Password', 'كلمة المرور')}><input type="password" value={wiz.newEmp.password} onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, password: e.target.value } })} /></Field>
               </div>
-              <Field label="Roles">{(wiz.roles || []).map((r: any) => (
+              <Field label={t('Roles', 'الأدوار')}>{(wiz.roles || []).map((r: any) => (
                 <label key={r.id} className="check">
                   <input type="checkbox" checked={wiz.newEmp.role_ids.includes(r.id)}
                     onChange={(e) => setWiz({ ...wiz, newEmp: { ...wiz.newEmp, role_ids: e.target.checked ? [...wiz.newEmp.role_ids, r.id] : wiz.newEmp.role_ids.filter((i: number) => i !== r.id) } })} />
                   {r.name} <span className="muted">L{r.level}</span>
                 </label>
               ))}</Field>
-              <button className="primary" disabled={busy || !wiz.newEmp.username || !wiz.newEmp.password} onClick={addEmployee}>+ Add employee</button>
+              <button className="primary" disabled={busy || !wiz.newEmp.username || !wiz.newEmp.password} onClick={addEmployee}>{t('+ Add employee', '+ إضافة موظف')}</button>
             </div>
           </div>}
 
           {wiz.step === 'review' && <div className="stack">
-            <div className="alert warn">Once submitted, this company waits for CEO approval before it becomes active and usable.</div>
+            <div className="alert warn">{t('Once submitted, this company waits for CEO approval before it becomes active and usable.', 'بعد الإرسال، تنتظر هذه الشركة اعتماد الرئيس التنفيذي قبل أن تصبح فعّالة وقابلة للاستخدام.')}</div>
             <dl className="kv">
-              <dt>Name</dt><dd>{wiz.company.name}</dd>
-              <dt>Code</dt><dd className="mono">{wiz.company.code}</dd>
-              <dt>Type</dt><dd>{label(wiz.company.company_type)}</dd>
-              <dt>Enabled modules</dt><dd>{(wiz.modules || []).filter((m: any) => m.enabled).map((m: any) => m.description || label(m.module_code)).join(', ')}</dd>
-              <dt>Team</dt><dd>{(wiz.employees || []).length} employee(s) staffed</dd>
+              <dt>{t('Name', 'الاسم')}</dt><dd>{wiz.company.name}</dd>
+              <dt>{t('Code', 'الرمز')}</dt><dd className="mono">{wiz.company.code}</dd>
+              <dt>{t('Type', 'النوع')}</dt><dd>{label(wiz.company.company_type)}</dd>
+              <dt>{t('Enabled modules', 'الوحدات المفعَّلة')}</dt><dd>{(wiz.modules || []).filter((m: any) => m.enabled).map((m: any) => m.description || label(m.module_code)).join(', ')}</dd>
+              <dt>{t('Team', 'الفريق')}</dt><dd>{t(`${(wiz.employees || []).length} employee(s) staffed`, `${(wiz.employees || []).length} موظف معيَّن`)}</dd>
             </dl>
           </div>}
         </Modal>
@@ -174,12 +177,12 @@ export function CompanyProvisioning() {
 
       {view && <Modal title={view.name} onClose={() => setView(null)}>
         <dl className="kv">
-          <dt>Code</dt><dd className="mono">{view.code}</dd>
-          <dt>Type</dt><dd>{label(view.company_type)}</dd>
-          <dt>State</dt><dd><StateBadge state={view.state} /></dd>
-          <dt>Submitted</dt><dd>{view.submitted_at ? new Date(view.submitted_at).toLocaleString() : '—'}</dd>
+          <dt>{t('Code', 'الرمز')}</dt><dd className="mono">{view.code}</dd>
+          <dt>{t('Type', 'النوع')}</dt><dd>{label(view.company_type)}</dd>
+          <dt>{t('State', 'الحالة')}</dt><dd><StateBadge state={view.state} /></dd>
+          <dt>{t('Submitted', 'تاريخ الإرسال')}</dt><dd>{view.submitted_at ? new Date(view.submitted_at).toLocaleString() : '—'}</dd>
         </dl>
-        <div className="muted">Waiting for CEO approval — see the Company Approvals queue.</div>
+        <div className="muted">{t('Waiting for CEO approval — see the Company Approvals queue.', 'بانتظار اعتماد الرئيس التنفيذي — راجع قائمة اعتمادات الشركات.')}</div>
       </Modal>}
     </>
   )
@@ -187,36 +190,38 @@ export function CompanyProvisioning() {
 
 // ------------------------------------------------------------------ CEO approval queue
 export function CompanyApprovals() {
+  const { t } = useLang()
   const { data, error, reload } = useFetch<any>('/company-approvals/', { page_size: 500 })
   const rows = Array.isArray(data) ? data : data?.results
   const [cur, setCur] = useState<any>(null)
   const { run, busy } = useAction()
 
-  const approve = async () => { if (await run(() => post(`/company-approvals/${cur.id}/approve/`), `${cur.name} activated`)) { setCur(null); reload() } }
+  const approve = async () => { if (await run(() => post(`/company-approvals/${cur.id}/approve/`), t(`${cur.name} activated`, `تم تفعيل ${cur.name}`))) { setCur(null); reload() } }
   const reject = async () => {
-    const reason = window.prompt('Reason for rejection (sent back to the preparer):')
+    const reason = window.prompt(t('Reason for rejection (sent back to the preparer):', 'سبب الرفض (يُرسَل مرة أخرى إلى من أعدّها):'))
     if (!reason) return
-    if (await run(() => post(`/company-approvals/${cur.id}/reject/`, { reason }), `${cur.name} rejected`)) { setCur(null); reload() }
+    if (await run(() => post(`/company-approvals/${cur.id}/reject/`, { reason }), t(`${cur.name} rejected`, `تم رفض ${cur.name}`))) { setCur(null); reload() }
   }
 
   return (
     <>
-      <PageHead title="Company Approvals" sub="Companies fully configured and submitted by a Controller, waiting for final CEO sign-off before they go live." />
+      <PageHead title={t('Company Approvals', 'اعتمادات الشركات')} sub={t('Companies fully configured and submitted by a Controller, waiting for final CEO sign-off before they go live.',
+                                                                           'شركات تمت تهيئتها بالكامل وأرسلها مراقب مالي، بانتظار الموافقة النهائية من الرئيس التنفيذي قبل تفعيلها.')} />
       {error && <div className="alert bad">{error}</div>}
-      <div className="card"><DataTable rows={rows} onRow={setCur} empty="Nothing waiting for approval." cols={[
-        { key: 'name', title: 'Name' }, { key: 'code', title: 'Code', render: (r) => <span className="mono">{r.code}</span> },
-        { key: 'company_type', title: 'Type', render: (r) => label(r.company_type) }, { key: 'country', title: 'Country' },
-        { key: 'submitted_at', title: 'Submitted', render: (r) => r.submitted_at ? new Date(r.submitted_at).toLocaleString() : '—' },
+      <div className="card"><DataTable rows={rows} onRow={setCur} empty={t('Nothing waiting for approval.', 'لا يوجد شيء بانتظار الاعتماد.')} cols={[
+        { key: 'name', title: t('Name', 'الاسم') }, { key: 'code', title: t('Code', 'الرمز'), render: (r) => <span className="mono">{r.code}</span> },
+        { key: 'company_type', title: t('Type', 'النوع'), render: (r) => label(r.company_type) }, { key: 'country', title: t('Country', 'الدولة') },
+        { key: 'submitted_at', title: t('Submitted', 'تاريخ الإرسال'), render: (r) => r.submitted_at ? new Date(r.submitted_at).toLocaleString() : '—' },
       ]} /></div>
       {cur && <Modal title={cur.name} onClose={() => setCur(null)}
-        footer={<><button className="danger" disabled={busy} onClick={reject}>Reject</button><button className="primary" disabled={busy} onClick={approve}>Approve & activate</button></>}>
+        footer={<><button className="danger" disabled={busy} onClick={reject}>{t('Reject', 'رفض')}</button><button className="primary" disabled={busy} onClick={approve}>{t('Approve & activate', 'اعتماد وتفعيل')}</button></>}>
         <dl className="kv">
-          <dt>Code</dt><dd className="mono">{cur.code}</dd>
-          <dt>Legal name</dt><dd>{cur.legal_name}</dd>
-          <dt>Type</dt><dd>{label(cur.company_type)}</dd>
-          <dt>Country</dt><dd>{cur.country}</dd>
-          <dt>Base currency</dt><dd>{cur.base_currency}</dd>
-          <dt>Submitted</dt><dd>{cur.submitted_at ? new Date(cur.submitted_at).toLocaleString() : '—'}</dd>
+          <dt>{t('Code', 'الرمز')}</dt><dd className="mono">{cur.code}</dd>
+          <dt>{t('Legal name', 'الاسم القانوني')}</dt><dd>{cur.legal_name}</dd>
+          <dt>{t('Type', 'النوع')}</dt><dd>{label(cur.company_type)}</dd>
+          <dt>{t('Country', 'الدولة')}</dt><dd>{cur.country}</dd>
+          <dt>{t('Base currency', 'العملة الأساسية')}</dt><dd>{cur.base_currency}</dd>
+          <dt>{t('Submitted', 'تاريخ الإرسال')}</dt><dd>{cur.submitted_at ? new Date(cur.submitted_at).toLocaleString() : '—'}</dd>
         </dl>
       </Modal>}
     </>

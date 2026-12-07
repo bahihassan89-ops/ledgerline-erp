@@ -2,10 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { get, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { useLang } from '../lib/i18n'
 import NotificationBell from './Notifications'
 import { Field, Modal, useAction } from './ui'
 
-type Item = { to: string; label: string; ico: string; perm?: string | string[]; globalPerm?: string | string[] }
+type Item = { to: string; label: string; label_ar: string; ico: string; perm?: string | string[]; globalPerm?: string | string[] }
 
 // Rough mapping from route to a MODULE_REGISTRY code, used only to label presence/activity
 // tracking (see HeartbeatView) -- it doesn't need to be exhaustive, just informative.
@@ -21,75 +22,76 @@ const MODULE_BY_PATH: Record<string, string> = {
   '/recurring': 'planning', '/company-provisioning': 'core', '/company-approvals': 'core', '/team-activity': 'iam',
   '/group-reports': 'ledger',
 }
-const NAV: [string, Item[]][] = [
-  ['Overview', [
-    { to: '/', label: 'Dashboard', ico: '◧', perm: 'ledger.report.view' },
-    { to: '/approvals', label: 'Approvals', ico: '✓', perm: 'approvals.request.view' },
+const NAV: [string, string, Item[]][] = [
+  ['Overview', 'نظرة عامة', [
+    { to: '/', label: 'Dashboard', label_ar: 'لوحة التحكم', ico: '◧', perm: 'ledger.report.view' },
+    { to: '/approvals', label: 'Approvals', label_ar: 'الموافقات', ico: '✓', perm: 'approvals.request.view' },
   ]],
-  ['Accounting', [
-    { to: '/accounts', label: 'Chart of Accounts', ico: '⊞', perm: 'ledger.account.view' },
-    { to: '/journal-entries', label: 'Journal Entries', ico: '≡', perm: 'ledger.entry.view' },
-    { to: '/reports', label: 'Financial Reports', ico: '▤', perm: 'ledger.report.view' },
-    { to: '/budgets', label: 'Budgets', ico: '◔', perm: 'planning.budget.view' },
-    { to: '/recurring', label: 'Recurring Entries', ico: '↻', perm: ['planning.recurring.manage', 'ledger.entry.view'] },
+  ['Accounting', 'المحاسبة', [
+    { to: '/accounts', label: 'Chart of Accounts', label_ar: 'دليل الحسابات', ico: '⊞', perm: 'ledger.account.view' },
+    { to: '/journal-entries', label: 'Journal Entries', label_ar: 'القيود اليومية', ico: '≡', perm: 'ledger.entry.view' },
+    { to: '/reports', label: 'Financial Reports', label_ar: 'التقارير المالية', ico: '▤', perm: 'ledger.report.view' },
+    { to: '/budgets', label: 'Budgets', label_ar: 'الموازنات', ico: '◔', perm: 'planning.budget.view' },
+    { to: '/recurring', label: 'Recurring Entries', label_ar: 'القيود المتكررة', ico: '↻', perm: ['planning.recurring.manage', 'ledger.entry.view'] },
   ]],
-  ['Period End', [
-    { to: '/close', label: 'Close Checklist', ico: '☑', perm: 'ledger.report.view' },
-    { to: '/periods', label: 'Fiscal Periods', ico: '◷', perm: 'ledger.entry.view' },
-    { to: '/revaluation', label: 'FX Revaluation', ico: '¤', perm: 'ledger.report.view' },
-    { to: '/imports', label: 'Imports & Go-Live', ico: '⇪', perm: 'ledger.import.run' },
-    { to: '/cit-worksheet', label: 'CIT Worksheet', ico: '§', perm: 'ledger.report.view' },
+  ['Period End', 'إقفال الفترة', [
+    { to: '/close', label: 'Close Checklist', label_ar: 'قائمة الإقفال', ico: '☑', perm: 'ledger.report.view' },
+    { to: '/periods', label: 'Fiscal Periods', label_ar: 'الفترات المالية', ico: '◷', perm: 'ledger.entry.view' },
+    { to: '/revaluation', label: 'FX Revaluation', label_ar: 'إعادة تقييم العملات', ico: '¤', perm: 'ledger.report.view' },
+    { to: '/imports', label: 'Imports & Go-Live', label_ar: 'الاستيراد وبدء التشغيل', ico: '⇪', perm: 'ledger.import.run' },
+    { to: '/cit-worksheet', label: 'CIT Worksheet', label_ar: 'ورقة عمل ضريبة الدخل', ico: '§', perm: 'ledger.report.view' },
   ]],
-  ['Treasury', [
-    { to: '/banking', label: 'Bank Reconciliation', ico: '⌂', perm: 'banking.statement.view' },
-    { to: '/cheques', label: 'Cheques', ico: '✎', perm: 'billing.payment.view' },
-    { to: '/cheque-instalment-plans', label: 'Instalment Cheque Plans', ico: '▥', perm: 'billing.payment.view' },
-    { to: '/guarantee-cheques', label: 'Guarantee Cheques', ico: '◈', perm: 'billing.payment.view' },
+  ['Treasury', 'الخزينة', [
+    { to: '/banking', label: 'Bank Reconciliation', label_ar: 'مطابقة البنك', ico: '⌂', perm: 'banking.statement.view' },
+    { to: '/cheques', label: 'Cheques', label_ar: 'الشيكات', ico: '✎', perm: 'billing.payment.view' },
+    { to: '/cheque-instalment-plans', label: 'Instalment Cheque Plans', label_ar: 'خطط الشيكات بالتقسيط', ico: '▥', perm: 'billing.payment.view' },
+    { to: '/guarantee-cheques', label: 'Guarantee Cheques', label_ar: 'شيكات الضمان', ico: '◈', perm: 'billing.payment.view' },
   ]],
-  ['Receivables', [
-    { to: '/sales-orders', label: 'Sales Orders', ico: '↗', perm: 'sales.order.view' },
-    { to: '/invoices', label: 'Customer Invoices', ico: '⎘', perm: 'billing.invoice.view' },
-    { to: '/receipts', label: 'Customer Receipts', ico: '⇙', perm: 'billing.payment.view' },
-    { to: '/customers', label: 'Customers', ico: '☺', perm: 'partners.partner.view' },
+  ['Receivables', 'الذمم المدينة', [
+    { to: '/sales-orders', label: 'Sales Orders', label_ar: 'أوامر البيع', ico: '↗', perm: 'sales.order.view' },
+    { to: '/invoices', label: 'Customer Invoices', label_ar: 'فواتير العملاء', ico: '⎘', perm: 'billing.invoice.view' },
+    { to: '/receipts', label: 'Customer Receipts', label_ar: 'مقبوضات العملاء', ico: '⇙', perm: 'billing.payment.view' },
+    { to: '/customers', label: 'Customers', label_ar: 'العملاء', ico: '☺', perm: 'partners.partner.view' },
   ]],
-  ['Payables', [
-    { to: '/purchase-orders', label: 'Purchase Orders', ico: '↙', perm: 'purchasing.order.view' },
-    { to: '/bills', label: 'Vendor Bills', ico: '⎗', perm: 'billing.bill.view' },
-    { to: '/vendor-payments', label: 'Vendor Payments', ico: '⇗', perm: 'billing.payment.view' },
-    { to: '/vendors', label: 'Vendors', ico: '⚑', perm: 'partners.partner.view' },
+  ['Payables', 'الذمم الدائنة', [
+    { to: '/purchase-orders', label: 'Purchase Orders', label_ar: 'أوامر الشراء', ico: '↙', perm: 'purchasing.order.view' },
+    { to: '/bills', label: 'Vendor Bills', label_ar: 'فواتير الموردين', ico: '⎗', perm: 'billing.bill.view' },
+    { to: '/vendor-payments', label: 'Vendor Payments', label_ar: 'مدفوعات الموردين', ico: '⇗', perm: 'billing.payment.view' },
+    { to: '/vendors', label: 'Vendors', label_ar: 'الموردون', ico: '⚑', perm: 'partners.partner.view' },
   ]],
-  ['Inventory', [
-    { to: '/products', label: 'Products', ico: '▣', perm: 'inventory.product.view' },
-    { to: '/stock', label: 'Stock & Moves', ico: '⇄', perm: 'inventory.stock.view' },
-    { to: '/landed-costs', label: 'Landed Costs', ico: '⚓', perm: 'inventory.valuation.view' },
+  ['Inventory', 'المخزون', [
+    { to: '/products', label: 'Products', label_ar: 'المنتجات', ico: '▣', perm: 'inventory.product.view' },
+    { to: '/stock', label: 'Stock & Moves', label_ar: 'المخزون والحركات', ico: '⇄', perm: 'inventory.stock.view' },
+    { to: '/landed-costs', label: 'Landed Costs', label_ar: 'تكاليف الوصول', ico: '⚓', perm: 'inventory.valuation.view' },
   ]],
-  ['Production', [
-    { to: '/manufacturing', label: 'Manufacturing', ico: '⚒', perm: 'manufacturing.order.view' },
+  ['Production', 'الإنتاج', [
+    { to: '/manufacturing', label: 'Manufacturing', label_ar: 'التصنيع', ico: '⚒', perm: 'manufacturing.order.view' },
   ]],
-  ['Fixed Assets & Tax', [
-    { to: '/assets', label: 'Fixed Assets', ico: '▦', perm: 'assets.asset.view' },
-    { to: '/eta', label: 'E-Invoicing (ETA)', ico: '⎙', perm: 'einvoice.document.view' },
+  ['Fixed Assets & Tax', 'الأصول الثابتة والضرائب', [
+    { to: '/assets', label: 'Fixed Assets', label_ar: 'الأصول الثابتة', ico: '▦', perm: 'assets.asset.view' },
+    { to: '/eta', label: 'E-Invoicing (ETA)', label_ar: 'الفاتورة الإلكترونية (مصلحة الضرائب)', ico: '⎙', perm: 'einvoice.document.view' },
   ]],
-  ['Administration', [
-    { to: '/settings', label: 'Accounting Setup', ico: '⚙', perm: ['ledger.account.manage', 'ledger.tax.manage', 'core.company.manage'] },
-    { to: '/users', label: 'Users & Roles', ico: '⚇', perm: 'iam.user.view' },
-    { to: '/integrations', label: 'Integrations', ico: '⌁', perm: ['integrations.apikey.manage', 'integrations.webhook.manage'] },
-    { to: '/audit', label: 'Audit Trail', ico: '⌕', perm: 'audit.log.view' },
+  ['Administration', 'الإدارة', [
+    { to: '/settings', label: 'Accounting Setup', label_ar: 'إعدادات الحسابات', ico: '⚙', perm: ['ledger.account.manage', 'ledger.tax.manage', 'core.company.manage'] },
+    { to: '/users', label: 'Users & Roles', label_ar: 'المستخدمون والأدوار', ico: '⚇', perm: 'iam.user.view' },
+    { to: '/integrations', label: 'Integrations', label_ar: 'التكاملات', ico: '⌁', perm: ['integrations.apikey.manage', 'integrations.webhook.manage'] },
+    { to: '/audit', label: 'Audit Trail', label_ar: 'سجل المراجعة', ico: '⌕', perm: 'audit.log.view' },
   ]],
-  ['Central / Admin', [
-    { to: '/company-provisioning', label: 'Company Provisioning', ico: '⬒', globalPerm: 'company.create' },
-    { to: '/company-approvals', label: 'Company Approvals', ico: '⎆', globalPerm: 'company.activate' },
-    { to: '/team-activity', label: 'Team Activity', ico: '◉', globalPerm: 'presence.view_team' },
-    { to: '/group-reports', label: 'Group Reports', ico: '⊕', globalPerm: ['report.intercompany', 'report.consolidated'] },
-    { to: '/backups', label: 'Backups', ico: '⛁', globalPerm: 'ops.backup.manage' },
+  ['Central / Admin', 'مركزي / الإدارة العليا', [
+    { to: '/company-provisioning', label: 'Company Provisioning', label_ar: 'تجهيز الشركات', ico: '⬒', globalPerm: 'company.create' },
+    { to: '/company-approvals', label: 'Company Approvals', label_ar: 'اعتماد الشركات', ico: '⎆', globalPerm: 'company.activate' },
+    { to: '/team-activity', label: 'Team Activity', label_ar: 'نشاط الفريق', ico: '◉', globalPerm: 'presence.view_team' },
+    { to: '/group-reports', label: 'Group Reports', label_ar: 'تقارير المجموعة', ico: '⊕', globalPerm: ['report.intercompany', 'report.consolidated'] },
+    { to: '/backups', label: 'Backups', label_ar: 'النسخ الاحتياطي', ico: '⛁', globalPerm: 'ops.backup.manage' },
   ]],
 ]
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { me, company, can, canGlobal, logout, switchCompany } = useAuth()
+  const { t, lang, setLang } = useLang()
   const [pwd, setPwd] = useState(false)
   const loc = useLocation()
-  const current = NAV.flatMap(([, i]) => i).find((i) => i.to === loc.pathname || (i.to !== '/' && loc.pathname.startsWith(i.to)))
+  const current = NAV.flatMap(([, , i]) => i).find((i) => i.to === loc.pathname || (i.to !== '/' && loc.pathname.startsWith(i.to)))
 
   // Reports presence (who's online, in which company, doing what) every ~30s while a tab is
   // open, and immediately on navigation so a module/section switch shows up without delay.
@@ -124,40 +126,44 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="brand"><div className="brand-mark">L</div>Ledgerline</div>
         {me && me.companies.length > 1 && (
           <div className="company-switch">
-            <select value={company?.id} onChange={(e) => switchCompany(Number(e.target.value))} aria-label="Company">
+            <select value={company?.id} onChange={(e) => switchCompany(Number(e.target.value))} aria-label={t('Company', 'الشركة')}>
               {me.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
         )}
         <nav className="nav">
-          {NAV.map(([group, items]) => {
+          {NAV.map(([group, group_ar, items]) => {
             const visible = items.filter((i) => (i.perm ? can(i.perm) : true) && (i.globalPerm ? canGlobal(i.globalPerm) : true))
             if (!visible.length) return null
-            return <div key={group}><div className="nav-group">{group}</div>
-              {visible.map((i) => <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{i.label}
+            return <div key={group}><div className="nav-group">{t(group, group_ar)}</div>
+              {visible.map((i) => <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{t(i.label, i.label_ar)}
                 {i.to === '/approvals' && pendingApprovals > 0 && <span className="nav-badge">{pendingApprovals > 99 ? '99+' : pendingApprovals}</span>}</NavLink>)}
             </div>
           })}
         </nav>
         <div className="sidebar-foot">
           <div className="who">{me?.full_name}</div>
-          <div>{company?.roles.map((r) => r.name).join(', ') || (me?.is_superuser ? 'Superuser' : '')}</div>
-          <div style={{ marginTop: 4 }}>Level {company?.level ?? 0} · Approval limit {company?.approval_limit === null ? 'unlimited' : Number(company?.approval_limit ?? 0).toLocaleString()}</div>
+          <div>{company?.roles.map((r) => r.name).join(', ') || (me?.is_superuser ? t('Superuser', 'مدير عام') : '')}</div>
+          <div style={{ marginTop: 4 }}>{t('Level', 'المستوى')} {company?.level ?? 0} · {t('Approval limit', 'حد الاعتماد')} {company?.approval_limit === null ? t('unlimited', 'بلا حد') : Number(company?.approval_limit ?? 0).toLocaleString()}</div>
           <div className="row" style={{ marginTop: 10 }}>
-            <button className="sm" onClick={() => setPwd(true)}>Password</button>
-            <button className="sm" onClick={logout}>Sign out</button>
+            <button className="sm lang-switch" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} title={t('Switch language', 'تبديل اللغة')}>
+              {lang === 'en' ? 'العربية' : 'English'}
+            </button>
+            <button className="sm" onClick={() => setPwd(true)}>{t('Password', 'كلمة المرور')}</button>
+            <button className="sm" onClick={logout}>{t('Sign out', 'تسجيل الخروج')}</button>
           </div>
         </div>
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="crumbs">{company?.name} {current && <>/ <b style={{ color: 'var(--text)' }}>{current.label}</b></>}</div>
+          <div className="crumbs">{company?.name} {current && <>/ <b style={{ color: 'var(--text)' }}>{t(current.label, current.label_ar)}</b></>}</div>
           <div className="spacer" />
           <span className="badge">{company?.base_currency}</span>
-          {me && !me.mfa_enabled && <span className="badge warn" title="Enable MFA from your administrator">MFA off</span>}
+          {me && !me.mfa_enabled && <span className="badge warn" title={t('Enable MFA from your administrator', 'فعّل المصادقة الثنائية من مسؤول النظام')}>{t('MFA off', 'المصادقة الثنائية معطّلة')}</span>}
           {me && <NotificationBell />}
         </header>
-        {me?.trial && <div className="trial-banner">TRIAL SYSTEM · demo data only. Do not enter real customer, employee or financial data. نسخة تجريبية: لا تُدخل بيانات حقيقية</div>}
+        {me?.trial && <div className="trial-banner">{t('TRIAL SYSTEM · demo data only. Do not enter real customer, employee or financial data.',
+                                                         'نسخة تجريبية: بيانات توضيحية فقط. لا تُدخل بيانات حقيقية للعملاء أو الموظفين أو بيانات مالية حقيقية.')}</div>}
         <main className="content">{children}</main>
       </div>
       {(pwd || me?.must_change_password) && <ChangePassword forced={!!me?.must_change_password} onClose={() => setPwd(false)} />}
@@ -167,20 +173,21 @@ export default function Layout({ children }: { children: ReactNode }) {
 
 function ChangePassword({ onClose, forced }: { onClose: () => void; forced: boolean }) {
   const { reload } = useAuth()
+  const { t } = useLang()
   const [f, setF] = useState({ old_password: '', new_password: '', confirm: '' })
   const { run, busy } = useAction()
   const save = async () => {
-    if (f.new_password !== f.confirm) return alert('Passwords do not match')
-    const r = await run(() => post('/auth/change-password/', f), 'Password changed')
+    if (f.new_password !== f.confirm) return alert(t('Passwords do not match', 'كلمتا المرور غير متطابقتين'))
+    const r = await run(() => post('/auth/change-password/', f), t('Password changed', 'تم تغيير كلمة المرور'))
     if (r) { await reload(); onClose() }
   }
   return (
-    <Modal title={forced ? 'Please set a new password' : 'Change password'} onClose={forced ? () => {} : onClose}
-      footer={<><button className="primary" disabled={busy} onClick={save}>Save</button></>}>
-      {forced && <div className="alert warn">Your password was set by an administrator or has expired.</div>}
-      <Field label="Current password"><input type="password" value={f.old_password} onChange={(e) => setF({ ...f, old_password: e.target.value })} /></Field>
-      <Field label="New password" hint="At least 12 characters with upper & lower case, a digit and a symbol."><input type="password" value={f.new_password} onChange={(e) => setF({ ...f, new_password: e.target.value })} /></Field>
-      <Field label="Confirm new password"><input type="password" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} /></Field>
+    <Modal title={forced ? t('Please set a new password', 'يرجى تعيين كلمة مرور جديدة') : t('Change password', 'تغيير كلمة المرور')} onClose={forced ? () => {} : onClose}
+      footer={<><button className="primary" disabled={busy} onClick={save}>{t('Save', 'حفظ')}</button></>}>
+      {forced && <div className="alert warn">{t('Your password was set by an administrator or has expired.', 'تم تعيين كلمة المرور بواسطة مسؤول النظام أو أنها منتهية الصلاحية.')}</div>}
+      <Field label={t('Current password', 'كلمة المرور الحالية')}><input type="password" value={f.old_password} onChange={(e) => setF({ ...f, old_password: e.target.value })} /></Field>
+      <Field label={t('New password', 'كلمة المرور الجديدة')} hint={t('At least 12 characters with upper & lower case, a digit and a symbol.', 'على الأقل 12 حرفًا تشمل أحرفًا كبيرة وصغيرة ورقمًا ورمزًا.')}><input type="password" value={f.new_password} onChange={(e) => setF({ ...f, new_password: e.target.value })} /></Field>
+      <Field label={t('Confirm new password', 'تأكيد كلمة المرور الجديدة')}><input type="password" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} /></Field>
     </Modal>
   )
 }

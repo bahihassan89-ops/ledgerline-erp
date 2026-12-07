@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import { ToastProvider } from './components/ui'
 import { AuthProvider, useAuth, type Company } from './lib/auth'
+import { LangProvider, useLang } from './lib/i18n'
 import Accounts from './pages/Accounts'
 import { Approvals, Audit, Integrations, Periods, Settings, Users } from './pages/Admin'
 import Dashboard from './pages/Dashboard'
@@ -28,23 +29,25 @@ import GroupReports from './pages/GroupReports'
 import Backups from './pages/Backups'
 
 function CompanyChooser({ companies, onChoose }: { companies: Company[]; onChoose: (id: number) => void }) {
+  const { t } = useLang()
   return (
     <div className="login-wrap">
       <div className="login-art">
         <div className="brand" style={{ padding: 0 }}><div className="brand-mark">L</div>Ledgerline ERP</div>
         <div>
-          <h1>Which company are you working in?</h1>
-          <p>You belong to more than one company. Pick one to continue — you can switch companies anytime from the sidebar.</p>
+          <h1>{t('Which company are you working in?', 'في أي شركة تعمل؟')}</h1>
+          <p>{t('You belong to more than one company. Pick one to continue — you can switch companies anytime from the sidebar.',
+                'أنت عضو في أكثر من شركة. اختر واحدة للمتابعة — يمكنك التبديل بين الشركات في أي وقت من الشريط الجانبي.')}</p>
         </div>
       </div>
       <div className="login-panel">
         <div className="login-box" style={{ width: 'min(420px, 100%)' }}>
-          <h1>Choose a company</h1>
+          <h1>{t('Choose a company', 'اختر شركة')}</h1>
           {companies.map((c) => (
-            <button key={c.id} type="button" className="card" style={{ textAlign: 'left', padding: 14, cursor: 'pointer' }}
+            <button key={c.id} type="button" className="card" style={{ textAlign: 'start', padding: 14, cursor: 'pointer' }}
               onClick={() => onChoose(c.id)}>
               <div style={{ fontWeight: 600 }}>{c.name}</div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{c.code} · {c.roles.map((r) => r.name).join(', ') || 'Member'}</div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{c.code} · {c.roles.map((r) => r.name).join(', ') || t('Member', 'عضو')}</div>
             </button>
           ))}
         </div>
@@ -55,9 +58,11 @@ function CompanyChooser({ companies, onChoose }: { companies: Company[]; onChoos
 
 function Routed() {
   const { me, company, loading, can, needsCompanyChoice, switchCompany } = useAuth()
-  if (loading) return <div className="empty">Loading…</div>
+  const { t } = useLang()
+  if (loading) return <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div>
   if (!me) return <Login />
-  if (!me.companies.length) return <div className="empty">Your account is not assigned to any company. Contact your administrator.</div>
+  if (!me.companies.length) return <div className="empty">{t('Your account is not assigned to any company. Contact your administrator.',
+                                                               'حسابك غير مرتبط بأي شركة. تواصل مع مسؤول النظام.')}</div>
   if (needsCompanyChoice) return <CompanyChooser companies={me.companies} onChoose={switchCompany} />
   if (window.location.pathname.startsWith('/print/')) return <Routes><Route path="/print/:kind/:id" element={<Print />} /></Routes>
   // Route the user to the first module they actually have access to, rather than assuming
@@ -73,7 +78,8 @@ function Routed() {
   ]
   const homeTo = HOME_CANDIDATES.find(([perm]) => can(perm))?.[1]
   const home = homeTo === '__dashboard__' ? <Dashboard /> : homeTo ? <Navigate to={homeTo} />
-    : <div className="empty">Your account has no module access yet. Contact your administrator.</div>
+    : <div className="empty">{t('Your account has no module access yet. Contact your administrator.',
+                                 'حسابك ليس له صلاحية على أي وحدة بعد. تواصل مع مسؤول النظام.')}</div>
   return (
     // Keyed on the active company: switchCompany no longer does a hard window reload (see
     // auth.tsx), so this is what makes every mounted page's data re-fetch against the newly
@@ -128,5 +134,5 @@ function Routed() {
 }
 
 export default function App() {
-  return <BrowserRouter><ToastProvider><AuthProvider><Routed /></AuthProvider></ToastProvider></BrowserRouter>
+  return <BrowserRouter><LangProvider><ToastProvider><AuthProvider><Routed /></AuthProvider></ToastProvider></LangProvider></BrowserRouter>
 }

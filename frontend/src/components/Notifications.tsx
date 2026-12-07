@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, list, post } from '../lib/api'
+import { useLang } from '../lib/i18n'
 import { disablePush, enablePush, getPushSubscriptionState, pushSupported } from '../lib/push'
 
 type Notif = {
@@ -14,8 +15,14 @@ type Notif = {
   created_at: string
 }
 
-function timeAgo(iso: string) {
+function timeAgo(iso: string, lang: 'en' | 'ar') {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  if (lang === 'ar') {
+    if (s < 60) return 'الآن'
+    if (s < 3600) return `منذ ${Math.floor(s / 60)} د`
+    if (s < 86400) return `منذ ${Math.floor(s / 3600)} س`
+    return `منذ ${Math.floor(s / 86400)} يوم`
+  }
   if (s < 60) return 'just now'
   if (s < 3600) return `${Math.floor(s / 60)}m ago`
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`
@@ -25,6 +32,7 @@ function timeAgo(iso: string) {
 /** Bell icon + dropdown feed, polled every ~20s. Lives in the topbar; notifications span every
  * company the user belongs to, so this doesn't filter by the currently-selected company. */
 export default function NotificationBell() {
+  const { t, lang } = useLang()
   const [open, setOpen] = useState(false)
   const [count, setCount] = useState(0)
   const [items, setItems] = useState<Notif[] | null>(null)
@@ -80,29 +88,29 @@ export default function NotificationBell() {
 
   return (
     <div className="notif-bell-wrap" ref={ref}>
-      <button className="notif-bell" onClick={toggle} aria-label="Notifications">
+      <button className="notif-bell" onClick={toggle} aria-label={t('Notifications', 'الإشعارات')}>
         🔔
         {count > 0 && <span className="notif-dot">{count > 99 ? '99+' : count}</span>}
       </button>
       {open && (
         <div className="notif-panel">
           <div className="notif-panel-head">
-            <b>Notifications</b>
+            <b>{t('Notifications', 'الإشعارات')}</b>
             <div className="row">
               {pushState !== 'unsupported' && pushState !== 'denied' && (
-                <button className="sm ghost" onClick={togglePush} title="Get notifications even when this tab isn't open">
-                  {pushState === 'subscribed' ? 'Disable push' : 'Enable push'}
+                <button className="sm ghost" onClick={togglePush} title={t("Get notifications even when this tab isn't open", 'احصل على الإشعارات حتى لو كان هذا التبويب مغلقًا')}>
+                  {pushState === 'subscribed' ? t('Disable push', 'إيقاف الإشعارات الفورية') : t('Enable push', 'تفعيل الإشعارات الفورية')}
                 </button>
               )}
-              <button className="sm ghost" onClick={markAllRead}>Mark all read</button>
+              <button className="sm ghost" onClick={markAllRead}>{t('Mark all read', 'تعليم الكل كمقروء')}</button>
             </div>
           </div>
           <div className="notif-list">
-            {items === null && <div className="empty">Loading…</div>}
-            {items !== null && !items.length && <div className="empty">No notifications yet.</div>}
+            {items === null && <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div>}
+            {items !== null && !items.length && <div className="empty">{t('No notifications yet.', 'لا توجد إشعارات بعد.')}</div>}
             {items?.map((n) => (
               <button key={n.id} className={`notif-item ${n.read_at ? '' : 'unread'}`} onClick={() => openNotif(n)}>
-                <div className="notif-item-row"><span className="notif-title">{n.title}</span><span className="notif-time">{timeAgo(n.created_at)}</span></div>
+                <div className="notif-item-row"><span className="notif-title">{n.title}</span><span className="notif-time">{timeAgo(n.created_at, lang)}</span></div>
                 {n.body && <div className="notif-body">{n.body}</div>}
               </button>
             ))}
