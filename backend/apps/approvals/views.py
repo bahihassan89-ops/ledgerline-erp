@@ -47,7 +47,7 @@ class ApprovalRequestViewSet(CompanyReadOnlyViewSet):
         if self.request.query_params.get("mine") == "1":
             # pending requests the caller can decide now
             u = self.request.user
-            level = u.level_for(self.company.pk)
+            level = u.approval_level_for(self.company.pk)
             ids = [r.pk for r in qs.filter(state="pending").exclude(requested_by=u)
                    if r.required_level and r.required_level <= level]
             qs = qs.filter(pk__in=ids)

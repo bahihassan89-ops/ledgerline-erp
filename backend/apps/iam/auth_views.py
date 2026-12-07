@@ -278,8 +278,10 @@ class MeView(APIView):
             companies.append({
                 "id": m.company.pk, "name": m.company.name, "code": m.company.code,
                 "base_currency": m.company.base_currency_id, "is_default": m.is_default,
-                "roles": [{"id": r.pk, "name": r.name, "level": r.level} for r in m.roles.all() if r.active],
+                "roles": [{"id": r.pk, "name": r.name, "level": r.level, "is_business_approver": r.is_business_approver}
+                          for r in m.roles.all() if r.active],
                 "level": u.level_for(m.company.pk),
+                "approval_level": u.approval_level_for(m.company.pk),
                 "approval_limit": (lambda x: None if x is None else str(x))(u.approval_limit_for(m.company.pk)),
                 "permissions": sorted(u.permissions_for(m.company.pk)),
             })

@@ -141,7 +141,7 @@ def decide(req, user, approve: bool, comment=""):
     if req.decisions.filter(user=user).exists():
         raise BusinessError("You already approved an earlier step of this request.", "sod_double_approval")
     if approve:
-        level = user.level_for(company_id)
+        level = user.approval_level_for(company_id)
         if level < req.required_level:
             raise BusinessError(f"This step requires managerial level {req.required_level}; yours is {level}.",
                                 "level_too_low")

@@ -11,7 +11,8 @@ from .presence import today_minutes
 class RoleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Role
-        fields = ["id", "name", "description", "level", "permissions", "approval_limit", "active"]
+        fields = ["id", "name", "description", "level", "permissions", "approval_limit", "active",
+                  "is_business_approver"]
 
     def validate_permissions(self, value):
         unknown = set(value) - set(CATALOG)
@@ -19,18 +20,27 @@ class RoleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"Unknown permissions: {', '.join(sorted(unknown))}")
         return sorted(set(value))
 
-    def validate_level(self, value):
-        if value > 5:
-            raise serializers.ValidationError("Level must be between 0 and 5.")
-        return value
-
     def validate(self, attrs):
-        # Anti-escalation: you cannot grant permissions or a level you do not hold yourself.
+        is_ba = attrs.get("is_business_approver", getattr(self.instance, "is_business_approver", False))
+        level = attrs.get("level", getattr(self.instance, "level", 1))
+        permissions = attrs.get("permissions", getattr(self.instance, "permissions", []))
+        if is_ba:
+            allowed = {"approvals.request.decide", "approvals.request.view"}
+            extra = set(permissions) - allowed
+            if extra:
+                raise serializers.ValidationError(
+                    {"permissions": f"A business-approver role is approval-only: {', '.join(sorted(extra))} "
+                                     "not allowed."})
+            if not (5 < level <= 10):
+                raise serializers.ValidationError({"level": "A business-approver role's level must be 6-10."})
+        elif level > 5:
+            raise serializers.ValidationError({"level": "Level must be between 0 and 5."})
+        # Anti-escalation: you cannot grant permissions you do not hold yourself.
         req = self.context["request"]
         company = self.context["company"]
         if not req.user.is_superuser:
             mine = req.user.permissions_for(company.pk)
-            extra = set(attrs.get("permissions", [])) - mine
+            extra = set(permissions) - mine
             if extra:
                 raise serializers.ValidationError(
                     {"permissions": f"You cannot grant permissions you don't have: {', '.join(sorted(extra))}"})
@@ -168,7 +178,8 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_roles(self, obj):
         m = obj.membership(self.context["company"].pk)
-        return [{"id": r.pk, "name": r.name, "level": r.level} for r in m.roles.all()] if m else []
+        return ([{"id": r.pk, "name": r.name, "level": r.level, "is_business_approver": r.is_business_approver}
+                 for r in m.roles.all()] if m else [])
 
     def get_locked(self, obj):
         return obj.is_locked()
@@ -187,7 +198,9 @@ class UserSerializer(serializers.ModelSerializer):
             for r in roles:
                 if not set(r.permissions) <= mine:
                     raise serializers.ValidationError(f"You cannot assign role '{r.name}': it grants rights you lack.")
-                if r.level > my_level:
+                # Business-approver levels (6-10) sit outside the 0-5 accounting ladder "my_level"
+                # measures (item #23), so they're gated by the permissions check above only.
+                if not r.is_business_approver and r.level > my_level:
                     raise serializers.ValidationError(f"You cannot assign role '{r.name}': its level is above yours.")
             if self.instance and self.instance.pk == req.user.pk:
                 raise serializers.ValidationError("You cannot change your own roles.")
