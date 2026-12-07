@@ -107,7 +107,10 @@ CHART = [
                 ("210304", "Withholding Tax Payable (Discount & Addition)", "ضرائب الخصم والإضافة المستحقة",
                  "wht_payable", C),
                 ("210305", "Payroll Income Tax Payable", "ضريبة كسب العمل المستحقة", "current_liability"),
-                ("210306", "Stamp Tax Payable", "ضريبة الدمغة المستحقة", "current_liability"),
+                # Item #28 -- retyped from plain current_liability so a "Table/other ETA tax"
+                # (Tax.Kind.OTHER) code can actually be pointed at it; stamp tax is itself one of
+                # the FC's named examples of an "other" ETA tax type (table/entertainment/stamp).
+                ("210306", "Stamp Tax Payable", "ضريبة الدمغة المستحقة", "other_tax_output", C),
             ]),
             ("2104", "Other Current Liabilities", "التزامات متداولة أخرى", "group", [
                 ("210401", "Customer Advances / Deferred Revenue", "دفعات مقدمة من العملاء / إيرادات مؤجلة",

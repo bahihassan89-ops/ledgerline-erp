@@ -29,6 +29,8 @@ ACCOUNT_TYPES = {
     "inventory": AccountClass.ASSET,
     "prepayment": AccountClass.ASSET,
     "tax_input": AccountClass.ASSET,
+    "other_tax_input": AccountClass.ASSET,     # item #28 -- recoverable table/entertainment/other ETA
+                                                # tax paid to a vendor, when the specific tax allows a credit
     "wht_receivable": AccountClass.ASSET,      # taxes withheld by customers (credit against income tax)
     "notes_receivable": AccountClass.ASSET,    # cheques received, not yet cleared (أوراق القبض)
     "wip": AccountClass.ASSET,                 # work in progress (إنتاج تحت التشغيل)
@@ -41,6 +43,8 @@ ACCOUNT_TYPES = {
     "payable": AccountClass.LIABILITY,
     "current_liability": AccountClass.LIABILITY,
     "tax_output": AccountClass.LIABILITY,
+    "other_tax_output": AccountClass.LIABILITY,  # item #28 -- table/entertainment/other ETA tax
+                                                  # (T2/T3/...) charged to a customer, due to the Tax Authority
     "grni": AccountClass.LIABILITY,
     "wht_payable": AccountClass.LIABILITY,     # tax withheld from vendors, due to the Tax Authority
     "notes_payable": AccountClass.LIABILITY,   # cheques issued, not yet cleared (أوراق الدفع)
@@ -266,6 +270,13 @@ class Tax(CompanyScoped):
     class Kind(models.TextChoices):
         VAT = "vat", "VAT (added to the price)"
         WITHHOLDING = "withholding", "Withholding tax (deducted from the amount due)"
+        # Item #28 -- FC's Section 21 review: "other ETA tax types (table/excise T2, entertainment T3,
+        # stamp tax, ...) are not supported, only VAT (T1) and withholding (T4)." A flat percentage of
+        # the line subtotal, same mechanics as VAT, posted to the Tax code's own `account`. [Verify]
+        # real excise/table-tax rules often STACK on top of VAT (VAT computed on the tax-inclusive
+        # price) rather than sitting beside it flat -- confirm the exact taxable base and stacking
+        # order for a specific good/service with the tax advisor before relying on this for excise.
+        OTHER = "other", "Other ETA tax -- table/entertainment/stamp, etc. (flat %, added to the price)"
 
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=120)

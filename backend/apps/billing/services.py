@@ -81,7 +81,7 @@ def _wht_base_before(inv, lines):
 
 
 def recompute(inv):
-    lines = list(inv.lines.select_related("tax", "withholding_tax"))
+    lines = list(inv.lines.select_related("tax", "withholding_tax", "other_tax"))
     wht_base_before = _wht_base_before(inv, lines)
     apply_totals(inv, lines, doc_decimals(inv.currency), wht_base_before)
     if inv.state in (DocState.DRAFT, DocState.TO_APPROVE, DocState.APPROVED):
@@ -121,8 +121,8 @@ def post_invoice(inv, user):
     if not inv.is_customer and not p.is_vendor:
         raise BusinessError(f"{p.name} is not flagged as a vendor.", "not_vendor")
     recompute(inv)
-    lines = list(inv.lines.select_related("account", "tax", "withholding_tax", "product", "product__category",
-                                          "purchase_line", "sales_line"))
+    lines = list(inv.lines.select_related("account", "tax", "withholding_tax", "other_tax", "product",
+                                          "product__category", "purchase_line", "sales_line"))
     if not lines:
         raise BusinessError("Add at least one line before posting.", "no_lines")
     if inv.amount_total <= 0:
@@ -170,6 +170,7 @@ def post_invoice(inv, user):
                              description=inv.reference or PREFIX[inv.move_type]))
     taxes = defaultdict(lambda: [ZERO, ZERO])  # tax -> [tax amount, base]
     whts = defaultdict(lambda: [ZERO, ZERO])
+    others = defaultdict(lambda: [ZERO, ZERO])  # item #28 -- table/entertainment/other ETA taxes
     for ln in lines:
         d, c = dc(ln.subtotal)
         spec = gl.LineSpec(account=ln.account, debit=c, credit=d, product=ln.product, quantity=ln.quantity,
@@ -182,6 +183,9 @@ def post_invoice(inv, user):
         if ln.withholding_tax and ln.wht_amount:
             whts[ln.withholding_tax][0] += ln.wht_amount
             whts[ln.withholding_tax][1] += ln.subtotal
+        if ln.other_tax and ln.other_tax_amount:
+            others[ln.other_tax][0] += ln.other_tax_amount
+            others[ln.other_tax][1] += ln.subtotal
         if inv.move_type == InvoiceType.IN_INVOICE and ln.purchase_line_id and ln.product and ln.product.is_stock:
             stock_specs.append((spec, ln))
     # Item #11 -- Egypt only allows an input-VAT credit once the vendor's e-invoice is confirmed
@@ -206,6 +210,14 @@ def post_invoice(inv, user):
             specs.append(gl.LineSpec(account=account, debit=c, credit=d, tax=tax,
                                      tax_base=-base if inv.is_refund else base,
                                      description=f"{tax.name}"))
+    # Item #28 -- other ETA taxes (table/entertainment/stamp) are, like VAT, added to the price, so
+    # they post on the same side as VAT above (output: credit a liability; input: debit an asset).
+    # No ETA-input-VAT-matching suspense logic applies here -- that's specific to T1/tax_input.
+    for tax, (amount, base) in others.items():
+        if amount:
+            d, c = dc(amount)
+            specs.append(gl.LineSpec(account=tax.account, debit=c, credit=d, tax=tax,
+                                     tax_base=-base if inv.is_refund else base, description=f"{tax.name}"))
     # Withholding sits on the same side as the control account: a vendor bill credits WHT payable
     # (we owe it to the Tax Authority); a customer invoice debits WHT receivable (credit against our tax).
     for tax, (amount, base) in whts.items():
@@ -289,6 +301,9 @@ def _check_taxes(inv, lines):
             raise BusinessError(f"Line '{ln.description}': '{ln.tax}' is not a {scope} VAT code.", "invalid_tax")
         if ln.withholding_tax and (ln.withholding_tax.kind != "withholding" or ln.withholding_tax.scope != scope):
             raise BusinessError(f"Line '{ln.description}': '{ln.withholding_tax}' is not a {scope} withholding code.",
+                                "invalid_tax")
+        if ln.other_tax and (ln.other_tax.kind != "other" or ln.other_tax.scope != scope):
+            raise BusinessError(f"Line '{ln.description}': '{ln.other_tax}' is not a {scope} other-tax code.",
                                 "invalid_tax")
 
 
@@ -471,7 +486,8 @@ def create_refund(inv, user, lines=None, reason_code="", reason="", return_to_st
         InvoiceLine.objects.create(invoice=refund, sequence=i, product=ln.product, description=ln.description,
                                    account=ln.account, quantity=ln.quantity, unit_price=ln.unit_price,
                                    discount_pct=ln.discount_pct, tax=ln.tax, withholding_tax=ln.withholding_tax,
-                                   cost_center=ln.cost_center, project=ln.project, sales_line=ln.sales_line,
+                                   other_tax=ln.other_tax, cost_center=ln.cost_center, project=ln.project,
+                                   sales_line=ln.sales_line,
                                    purchase_line=ln.purchase_line)
     recompute(refund)
     audit.record("create_refund", refund, {"origin": inv.number})

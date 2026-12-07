@@ -103,6 +103,8 @@ def validate_for_eta(inv, lines):
             errs.append(f"{tag}: VAT code {ln.tax.code} has no ETA tax type/sub-type.")
         if ln.withholding_tax_id and not (ln.withholding_tax.eta_type and ln.withholding_tax.eta_subtype):
             errs.append(f"{tag}: withholding code {ln.withholding_tax.code} has no ETA tax type/sub-type.")
+        if ln.other_tax_id and not (ln.other_tax.eta_type and ln.other_tax.eta_subtype):
+            errs.append(f"{tag}: other-tax code {ln.other_tax.code} has no ETA tax type/sub-type.")
     if doc_type(inv) in ("C", "D"):
         o = getattr(inv.origin_invoice, "eta_document", None) if inv.origin_invoice_id else None
         if not o or not o.uuid:
@@ -156,9 +158,11 @@ def build_document(inv, st):
                 "id": _digits(p.tax_number) if p.eta_receiver_type == "B" else
                 (_digits(p.national_id) if p.eta_receiver_type == "P" else (p.tax_number or "")),
                 "name": p.name_ar or p.name}
-    lines, t1_total, t4_total = [], ZERO, ZERO
+    lines = []
+    tax_type_totals = defaultdict(lambda: ZERO)  # eta_type ("T1"/"T4"/"T2"/"T3"/...) -> amount, item #28
+    other_grand_total = ZERO
     tot_sales = tot_disc = tot_net = ZERO
-    for ln in inv.lines.select_related("product", "tax", "withholding_tax").order_by("sequence", "id"):
+    for ln in inv.lines.select_related("product", "tax", "withholding_tax", "other_tax").order_by("sequence", "id"):
         net = D(ln.subtotal) * rate
         disc_pct = D(ln.discount_pct)
         sales = net / (1 - disc_pct / 100) if disc_pct < 100 else net
@@ -166,29 +170,43 @@ def build_document(inv, st):
         unit_egp = sales / D(ln.quantity)
         vat = D(ln.tax_amount) * rate
         wht = D(ln.wht_amount) * rate
+        other = D(ln.other_tax_amount) * rate
         taxable = [{"taxType": ln.tax.eta_type, "amount": _n(vat), "subType": ln.tax.eta_subtype,
                     "rate": _n(ln.tax.rate, 2)}]
         if wht:
             taxable.append({"taxType": ln.withholding_tax.eta_type, "amount": _n(wht),
                             "subType": ln.withholding_tax.eta_subtype, "rate": _n(ln.withholding_tax.rate, 2)})
+        if other:
+            taxable.append({"taxType": ln.other_tax.eta_type, "amount": _n(other),
+                            "subType": ln.other_tax.eta_subtype, "rate": _n(ln.other_tax.rate, 2)})
+            tax_type_totals[ln.other_tax.eta_type] += round_to(other, 5)
+            other_grand_total += round_to(other, 5)
         unit_value = {"currencySold": inv.currency_id, "amountEGP": _n(unit_egp)}
         if foreign:
             unit_value.update({"amountSold": _n(unit_egp / bank_rate), "currencyExchangeRate": _n(bank_rate)})
         lines.append({
             "description": ln.description, "itemType": ln.product.eta_item_type, "itemCode": ln.product.eta_item_code,
             "unitType": ln.product.eta_unit_type or "EA", "quantity": _n(ln.quantity), "internalCode": ln.product.sku,
-            "salesTotal": _n(sales), "total": _n(net + vat - wht), "valueDifference": 0, "totalTaxableFees": 0,
+            "salesTotal": _n(sales), "total": _n(net + vat + other - wht), "valueDifference": 0, "totalTaxableFees": 0,
             "netTotal": _n(net), "itemsDiscount": 0, "unitValue": unit_value,
             "discount": {"rate": _n(disc_pct, 2), "amount": _n(disc_amt)}, "taxableItems": taxable,
         })
         tot_sales += round_to(sales, 5)
         tot_disc += round_to(disc_amt, 5)
         tot_net += round_to(net, 5)
-        t1_total += round_to(vat, 5)
-        t4_total += round_to(wht, 5)
+        tax_type_totals[ln.tax.eta_type] += round_to(vat, 5)
+        tax_type_totals["T4"] += round_to(wht, 5)
+    t1_total = tax_type_totals.pop("T1", ZERO)  # always present, even when zero, as ETA expects
+    t4_total = tax_type_totals.pop("T4", ZERO)
     tax_totals = [{"taxType": "T1", "amount": _n(t1_total)}]
     if t4_total:
         tax_totals.append({"taxType": "T4", "amount": _n(t4_total)})
+    # Item #28 -- any remaining eta_type buckets are "other" ETA taxes (T2 table/excise, T3
+    # entertainment, etc.); several distinct codes can appear on the same document, each totalled
+    # separately under its own actual eta_type rather than a hardcoded literal.
+    for eta_type, amount in tax_type_totals.items():
+        if amount and eta_type:
+            tax_totals.append({"taxType": eta_type, "amount": _n(amount)})
     doc = {
         "issuer": {"address": issuer_address, "type": "B", "id": _digits(c.tax_number),
                    "name": c.name_ar or c.legal_name or c.name},
@@ -208,7 +226,7 @@ def build_document(inv, st):
     doc.update({
         "invoiceLines": lines,
         "totalDiscountAmount": _n(tot_disc), "totalSalesAmount": _n(tot_sales), "netAmount": _n(tot_net),
-        "taxTotals": tax_totals, "totalAmount": _n(tot_net + t1_total - t4_total),
+        "taxTotals": tax_totals, "totalAmount": _n(tot_net + t1_total + other_grand_total - t4_total),
         "extraDiscountAmount": 0, "totalItemsDiscountAmount": 0,
     })
     return doc

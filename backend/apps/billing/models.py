@@ -128,9 +128,14 @@ class InvoiceLine(models.Model):
     tax = models.ForeignKey("ledger.Tax", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     withholding_tax = models.ForeignKey("ledger.Tax", null=True, blank=True, on_delete=models.PROTECT,
                                         related_name="+")
+    # Item #28 -- a second, optional, flat-percentage tax (table/excise T2, entertainment T3, stamp,
+    # etc.), mirroring withholding_tax/wht_amount above. [Verify] computed the same simple way VAT is
+    # (flat % of subtotal), not real excise stacking math -- see Tax.Kind.OTHER's docstring.
+    other_tax = models.ForeignKey("ledger.Tax", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     subtotal = models.DecimalField(**MONEY)   # untaxed, after discount, document currency
     tax_amount = models.DecimalField(**MONEY)
     wht_amount = models.DecimalField(**MONEY)
+    other_tax_amount = models.DecimalField(**MONEY)
     total = models.DecimalField(**MONEY)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+")

@@ -8,8 +8,8 @@ import { label, money } from '../lib/format'
 import { invalidateOptions, useFetch } from '../lib/hooks'
 
 const TYPES: Record<string, string[]> = {
-  asset: ['cash', 'bank', 'receivable', 'notes_receivable', 'current_asset', 'inventory', 'wip', 'prepayment', 'tax_input', 'wht_receivable', 'fixed_asset', 'accumulated_depreciation', 'non_current_asset', 'capital_wip', 'biological_asset'],
-  liability: ['payable', 'notes_payable', 'current_liability', 'tax_output', 'wht_payable', 'grni', 'non_current_liability'],
+  asset: ['cash', 'bank', 'receivable', 'notes_receivable', 'current_asset', 'inventory', 'wip', 'prepayment', 'tax_input', 'other_tax_input', 'wht_receivable', 'fixed_asset', 'accumulated_depreciation', 'non_current_asset', 'capital_wip', 'biological_asset'],
+  liability: ['payable', 'notes_payable', 'current_liability', 'tax_output', 'other_tax_output', 'wht_payable', 'grni', 'non_current_liability'],
   equity: ['equity', 'retained_earnings'],
   income: ['revenue', 'other_income'],
   expense: ['cost_of_sales', 'expense', 'depreciation', 'other_expense'],

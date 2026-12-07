@@ -16,9 +16,10 @@ class InvoiceLineSerializer(CompanyScopedSerializer):
     class Meta:
         model = InvoiceLine
         fields = ["id", "product", "description", "account", "account_code", "quantity", "unit_price",
-                  "discount_pct", "tax", "withholding_tax", "subtotal", "tax_amount", "wht_amount", "total",
-                  "cost_center", "project", "sales_line", "purchase_line"]
-        read_only_fields = ["subtotal", "tax_amount", "wht_amount", "total", "sales_line", "purchase_line"]
+                  "discount_pct", "tax", "withholding_tax", "other_tax", "subtotal", "tax_amount", "wht_amount",
+                  "other_tax_amount", "total", "cost_center", "project", "sales_line", "purchase_line"]
+        read_only_fields = ["subtotal", "tax_amount", "wht_amount", "other_tax_amount", "total", "sales_line",
+                           "purchase_line"]
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -31,6 +32,9 @@ class InvoiceLineSerializer(CompanyScopedSerializer):
             raise serializers.ValidationError({"tax": "Choose a VAT code here; withholding goes in its own column."})
         if attrs.get("withholding_tax") and attrs["withholding_tax"].kind != "withholding":
             raise serializers.ValidationError({"withholding_tax": "Choose a withholding tax code."})
+        if attrs.get("other_tax") and attrs["other_tax"].kind != "other":
+            raise serializers.ValidationError({"other_tax": "Choose an 'other ETA tax' code here (table/"
+                                                             "entertainment/stamp, etc.)."})
         return attrs
 
 

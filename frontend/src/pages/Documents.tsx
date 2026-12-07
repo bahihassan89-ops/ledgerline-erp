@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Attachments from '../components/Attachments'
-import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, PartnerSelect, ProductSelect, ProjectSelect, SimpleSelect, TaxSelect, WhtSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, OtherTaxSelect, PartnerSelect, ProductSelect, ProjectSelect, SimpleSelect, TaxSelect, WhtSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { del, get, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -66,7 +66,7 @@ export default function Documents({ kind }: { kind: Kind }) {
   )
 }
 
-type L = { id?: number; product: number | null; description: string; account: number | null; quantity: string; unit_price: string; discount_pct: string; tax: number | null; withholding_tax: number | null; cost_center: number | null; project: number | null; purchase_line?: number; sales_line?: number }
+type L = { id?: number; product: number | null; description: string; account: number | null; quantity: string; unit_price: string; discount_pct: string; tax: number | null; withholding_tax: number | null; other_tax: number | null; cost_center: number | null; project: number | null; purchase_line?: number; sales_line?: number }
 
 export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: Kind; doc: any; defaults?: any; onClose: () => void; onChanged: () => void }) {
   const cfg = CFG[kind]
@@ -93,9 +93,10 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
     const r = t ? num(t.rate) / 100 : 0
     const sub = t?.price_include ? gross / (1 + r) : gross
     const w = l.withholding_tax ? tById[l.withholding_tax] : null
-    return { sub, tax: t?.price_include ? gross - sub : sub * r, wht: w ? sub * num(w.rate) / 100 : 0 }
+    const o = l.other_tax ? tById[l.other_tax] : null
+    return { sub, tax: t?.price_include ? gross - sub : sub * r, wht: w ? sub * num(w.rate) / 100 : 0, other: o ? sub * num(o.rate) / 100 : 0 }
   }
-  const raw = lines.reduce((s, l) => { const c = calc(l); return { sub: s.sub + c.sub, tax: s.tax + c.tax, wht: s.wht + c.wht } }, { sub: 0, tax: 0, wht: 0 })
+  const raw = lines.reduce((s, l) => { const c = calc(l); return { sub: s.sub + c.sub, tax: s.tax + c.tax, wht: s.wht + c.wht, other: s.other + c.other } }, { sub: 0, tax: 0, wht: 0, other: 0 })
   // withholding only applies from the code's minimum base (e.g. EGP 300 per document)
   const whtMin = Math.max(0, ...lines.map((l) => (l.withholding_tax ? num(tById[l.withholding_tax]?.min_base) : 0)))
   const totals = { ...raw, wht: raw.sub >= whtMin ? raw.wht : 0 }
@@ -111,7 +112,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
     const account = kind === 'invoices' ? (p.income_account || cat?.income_account) : (p.expense_account || cat?.expense_account)
     setLine(i, { product: id, description: p.name, account: account ?? null, unit_price: String(num(kind === 'invoices' ? p.sale_price : p.purchase_price)), tax: (kind === 'invoices' ? p.sale_tax : p.purchase_tax) ?? null, withholding_tax: partnerWht })
   }
-  const body = () => ({ ...h, due_date: h.due_date || null, lines: lines.map((l) => ({ id: l.id, product: l.product, description: l.description || '-', account: l.account, quantity: l.quantity || '0', unit_price: l.unit_price || '0', discount_pct: l.discount_pct || '0', tax: l.tax, withholding_tax: l.withholding_tax, cost_center: l.cost_center, project: l.project })) })
+  const body = () => ({ ...h, due_date: h.due_date || null, lines: lines.map((l) => ({ id: l.id, product: l.product, description: l.description || '-', account: l.account, quantity: l.quantity || '0', unit_price: l.unit_price || '0', discount_pct: l.discount_pct || '0', tax: l.tax, withholding_tax: l.withholding_tax, other_tax: l.other_tax, cost_center: l.cost_center, project: l.project })) })
   const save = async () => { const r = await run(() => (d ? put(`${cfg.base}${d.id}/`, body()) : post(cfg.base, body())), 'Saved'); if (r) { setD(r); onChanged() }; return r }
   const doPost = async () => {
     const saved = editable ? await save() : d
@@ -151,7 +152,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
       </div>
       <div className="card">
         <div className="table-wrap"><table className="data lines">
-          <thead><tr><th style={{ width: '15%' }}>Product</th><th>Description</th><th style={{ width: '15%' }}>Account</th><th className="num" style={{ width: 75 }}>Qty</th><th className="num" style={{ width: 100 }}>Unit price</th><th className="num" style={{ width: 65 }}>Disc %</th><th style={{ width: 120 }} title="Required on every line -- use the zero-rated/exempt code if no VAT applies">VAT *</th><th style={{ width: 120 }}>Withholding</th><th style={{ width: 100 }}>Cost center</th><th style={{ width: 100 }}>Project</th><th className="num">Subtotal</th><th /></tr></thead>
+          <thead><tr><th style={{ width: '15%' }}>Product</th><th>Description</th><th style={{ width: '15%' }}>Account</th><th className="num" style={{ width: 75 }}>Qty</th><th className="num" style={{ width: 100 }}>Unit price</th><th className="num" style={{ width: 65 }}>Disc %</th><th style={{ width: 120 }} title="Required on every line -- use the zero-rated/exempt code if no VAT applies">VAT *</th><th style={{ width: 120 }}>Withholding</th><th style={{ width: 120 }} title="Table/entertainment/stamp, etc. -- flat %, confirm with the tax advisor before relying on this for excise">Other tax</th><th style={{ width: 100 }}>Cost center</th><th style={{ width: 100 }}>Project</th><th className="num">Subtotal</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}>
               <td><ProductSelect value={l.product} onChange={(v) => pickProduct(i, v)} disabled={!editable || !!l.purchase_line || !!l.sales_line}
@@ -163,6 +164,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
               <td><input className="num" value={l.discount_pct} onChange={(e) => setLine(i, { discount_pct: e.target.value })} disabled={!editable} /></td>
               <td className={`tax-required${!l.tax ? ' tax-missing' : ''}`}><TaxSelect scope={cfg.scope} value={l.tax} onChange={(v) => setLine(i, { tax: v })} disabled={!editable} /></td>
               <td><WhtSelect scope={cfg.scope} value={l.withholding_tax} onChange={(v) => setLine(i, { withholding_tax: v })} disabled={!editable} /></td>
+              <td><OtherTaxSelect scope={cfg.scope} value={l.other_tax} onChange={(v) => setLine(i, { other_tax: v })} disabled={!editable} /></td>
               <td><CostCenterSelect value={l.cost_center} onChange={(v) => setLine(i, { cost_center: v })} disabled={!editable} /></td>
               <td><ProjectSelect value={l.project} onChange={(v) => setLine(i, { project: v })} disabled={!editable} /></td>
               <td className="num">{money(calc(l).sub)}</td>
@@ -171,10 +173,11 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
           </tbody>
         </table></div>
         <div className="balance-bar">
-          {editable && <button className="sm" style={{ marginRight: 'auto' }} onClick={() => setLines([...lines, { product: null, description: '', account: null, quantity: '1', unit_price: '0', discount_pct: '0', tax: null, withholding_tax: partnerWht, cost_center: null, project: null }])}>+ Add line</button>}
+          {editable && <button className="sm" style={{ marginRight: 'auto' }} onClick={() => setLines([...lines, { product: null, description: '', account: null, quantity: '1', unit_price: '0', discount_pct: '0', tax: null, withholding_tax: partnerWht, other_tax: null, cost_center: null, project: null }])}>+ Add line</button>}
           <span>Untaxed <b>{money(totals.sub)}</b></span><span>VAT <b>{money(totals.tax)}</b></span>
+          {totals.other > 0 && <span>Other tax <b>{money(totals.other)}</b></span>}
           {totals.wht > 0 && <span>Withholding <b>({money(totals.wht)})</b></span>}
-          <span>{kind === 'invoices' ? 'Due from customer' : 'Payable to vendor'} <b>{money(totals.sub + totals.tax - totals.wht, h.currency)}</b></span>
+          <span>{kind === 'invoices' ? 'Due from customer' : 'Payable to vendor'} <b>{money(totals.sub + totals.tax + totals.other - totals.wht, h.currency)}</b></span>
           {d?.state === 'posted' && <span className="bad">Due {money(d.amount_residual, d.currency)}</span>}
         </div>
       </div>

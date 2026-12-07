@@ -195,9 +195,11 @@ const JOURNAL_FIELDS: FieldDef[] = [{ k: 'code', l: 'Code' }, { k: 'name', l: 'N
   { k: 'is_imprest', l: 'Imprest / petty-cash fund', t: 'bool' }, { k: 'imprest_amount', l: 'Float amount / ceiling', t: 'num' },
   { k: 'custodian', l: 'Custodian', t: 'user' }, { k: 'active', l: 'Active', t: 'bool' }]
 const TAX_FIELDS: FieldDef[] = [{ k: 'code', l: 'Code' }, { k: 'name', l: 'Name' }, { k: 'name_ar', l: 'الاسم بالعربية' }, { k: 'scope', l: 'Scope', t: 'select', opts: [['sale', 'Sales'], ['purchase', 'Purchases']] },
-  { k: 'kind', l: 'Kind', t: 'select', opts: [['vat', 'VAT (added)'], ['withholding', 'Withholding (deducted)']] }, { k: 'rate', l: 'Rate %', t: 'num' },
-  { k: 'eta_type', l: 'ETA tax type (T1, T4…)' }, { k: 'eta_subtype', l: 'ETA sub-type (V009, W004…)' }, { k: 'min_base', l: 'Withholding from amount (EGP)', t: 'num' },
-  { k: 'price_include', l: 'Prices include tax', t: 'bool' }, { k: 'account', l: 'Tax account', t: 'account', f: (a) => ['tax_input', 'tax_output', 'wht_payable', 'wht_receivable'].includes(a.account_type) }, { k: 'active', l: 'Active', t: 'bool' }]
+  { k: 'kind', l: 'Kind', t: 'select', opts: [['vat', 'VAT (added)'], ['withholding', 'Withholding (deducted)'], ['other', 'Other ETA tax (added) — table/entertainment/stamp']] }, { k: 'rate', l: 'Rate %', t: 'num' },
+  { k: 'eta_type', l: 'ETA tax type (T1, T4, T2, T3…)' }, { k: 'eta_subtype', l: 'ETA sub-type (V009, W004…)' }, { k: 'min_base', l: 'Withholding from amount (EGP)', t: 'num' },
+  { k: 'price_include', l: 'Prices include tax', t: 'bool' },
+  { k: 'account', l: 'Tax account', t: 'account', f: (a) => ['tax_input', 'tax_output', 'wht_payable', 'wht_receivable', 'other_tax_input', 'other_tax_output'].includes(a.account_type) },
+  { k: 'active', l: 'Active', t: 'bool' }]
 const RATE_FIELDS: FieldDef[] = [{ k: 'currency', l: 'Currency', t: 'currency' }, { k: 'date', l: 'Effective date', t: 'date' }, { k: 'rate', l: '1 unit = ? base currency', t: 'num' }]
 const RULE_FIELDS: FieldDef[] = [{ k: 'name', l: 'Name' }, { k: 'document_type', l: 'Document', t: 'select', opts: [['purchase_order', 'Purchase order'], ['sales_order', 'Sales order'], ['vendor_bill', 'Vendor bill'], ['customer_invoice', 'Customer invoice'], ['payment', 'Payment'], ['journal_entry', 'Manual journal entry']] },
   { k: 'min_amount', l: 'From amount (base)', t: 'num' }, { k: 'approver_levels', l: 'Approver levels in order', t: 'levels', show: (r) => r.approver_levels.map((l: number) => `L${l}`).join(' → ') }, { k: 'active', l: 'Active', t: 'bool' }]

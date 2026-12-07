@@ -137,11 +137,13 @@ class TaxSerializer(CompanyScopedSerializer):
             raise serializers.ValidationError({"account": "Choose a postable (non-group) account."})
         kind = attrs.get("kind", getattr(self.instance, "kind", "vat"))
         expected = {("sale", "vat"): "tax_output", ("purchase", "vat"): "tax_input",
-                    ("purchase", "withholding"): "wht_payable", ("sale", "withholding"): "wht_receivable"}[(scope, kind)]
+                    ("purchase", "withholding"): "wht_payable", ("sale", "withholding"): "wht_receivable",
+                    ("sale", "other"): "other_tax_output", ("purchase", "other"): "other_tax_input"}[(scope, kind)]
         if acc and acc.account_type != expected:
             raise serializers.ValidationError({"account": f"A {scope} {kind} tax must post to a '{expected}' account."})
-        if kind == "withholding" and attrs.get("price_include"):
-            raise serializers.ValidationError({"price_include": "Withholding taxes cannot be price-inclusive."})
+        if kind in ("withholding", "other") and attrs.get("price_include"):
+            raise serializers.ValidationError({"price_include": f"{'Withholding' if kind == 'withholding' else 'Other'} "
+                                                                 "taxes cannot be price-inclusive."})
         rate = attrs.get("rate")
         if rate is not None and not (0 <= rate <= 100):
             raise serializers.ValidationError({"rate": "Rate must be between 0 and 100."})
