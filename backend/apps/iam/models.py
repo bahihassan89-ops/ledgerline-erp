@@ -84,6 +84,19 @@ class User(AbstractUser):
         m = self.membership(company_id)
         if not m:
             return 5 if self._is_platform_ceo() else 0
+        return max((r.level for r in m.roles.all() if r.active and not r.is_business_approver), default=0)
+
+    def approval_level_for(self, company_id) -> int:
+        """Like level_for(), but also counts business-approver roles (item #23 -- a company
+        CEO/partner with approval-only rights, deliberately outside the 0-5 accounting ladder).
+        Used only by the approval engine's own step-eligibility check (apps/approvals/services
+        .decide, apps/approvals/views's "mine" filter) -- never by the accounting-ladder
+        overrides that reuse level_for() (overdraft block, three-way-match tolerance, VAT
+        clawback) or by role-assignment anti-escalation, which must stay accounting-only per the
+        Financial Controller's "Levels 1 to 5 are accounting roles only" instruction."""
+        m = self.membership(company_id)
+        if not m:
+            return 5 if self._is_platform_ceo() else 0
         return max((r.level for r in m.roles.all() if r.active), default=0)
 
     def approval_limit_for(self, company_id):
@@ -122,6 +135,13 @@ class Role(models.Model):
     permissions = models.JSONField(default=list)
     approval_limit = models.DecimalField(max_digits=20, decimal_places=2, null=True, blank=True,
                                          help_text="Max document amount this role may approve. Empty = unlimited.")
+    is_business_approver = models.BooleanField(
+        default=False,
+        help_text="Approval-only role outside the 0-5 accounting ladder (item #23 -- e.g. company "
+                   "CEO/partner). Level must be 6-10 instead. Excluded from level_for(), so it never "
+                   "gains the accounting overrides level_for() gates (overdraft block, three-way-match "
+                   "tolerance, VAT clawback) or role-assignment anti-escalation authority -- only usable "
+                   "for the approval engine's own step eligibility.")
     active = models.BooleanField(default=True)
 
     class Meta:
@@ -135,7 +155,15 @@ class Role(models.Model):
         unknown = set(self.permissions) - set(CATALOG)
         if unknown:
             raise ValidationError({"permissions": f"Unknown permissions: {', '.join(sorted(unknown))}"})
-        if self.level > 5:
+        if self.is_business_approver:
+            allowed = {"approvals.request.decide", "approvals.request.view"}
+            extra = set(self.permissions) - allowed
+            if extra:
+                raise ValidationError({"permissions": f"A business-approver role is approval-only: "
+                                                       f"{', '.join(sorted(extra))} not allowed."})
+            if not (5 < self.level <= 10):
+                raise ValidationError({"level": "A business-approver role's level must be 6-10."})
+        elif self.level > 5:
             raise ValidationError({"level": "Level must be 0-5."})
 
 
