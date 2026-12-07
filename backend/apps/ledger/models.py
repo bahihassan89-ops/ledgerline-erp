@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import MONEY, QTY, RATE, Branch, Company, CompanyScoped, CostCenter, Currency
+from apps.core.models import MONEY, QTY, RATE, Branch, Company, CompanyScoped, CostCenter, Currency, Project
 from apps.core.signals import audited
 
 
@@ -499,6 +499,7 @@ class JournalLine(models.Model):
     currency = models.ForeignKey(Currency, on_delete=models.PROTECT, related_name="+")
     amount_currency = models.DecimalField(**MONEY)  # signed, transaction currency (+debit / -credit)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     tax = models.ForeignKey(Tax, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     tax_base = models.DecimalField(**MONEY)
     product = models.ForeignKey("inventory.Product", null=True, blank=True, on_delete=models.PROTECT,

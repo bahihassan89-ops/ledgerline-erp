@@ -212,7 +212,7 @@ class JournalEntryViewSet(CompanyViewSet):
     def _specs(self, company, lines, currency, rate, on_date):
         specs = [services.LineSpec(account=ln["account"], debit=ln.get("debit") or 0, credit=ln.get("credit") or 0,
                                    partner=ln.get("partner"), description=ln.get("description", ""),
-                                   cost_center=ln.get("cost_center"), tax=ln.get("tax"),
+                                   cost_center=ln.get("cost_center"), project=ln.get("project"), tax=ln.get("tax"),
                                    due_date=ln.get("due_date")) for ln in lines]
         rate = services.resolve_rate(company, currency, on_date, rate)
         return services.lines_from_document_amounts(company, rate, specs), rate
@@ -252,8 +252,8 @@ class JournalEntryViewSet(CompanyViewSet):
             lines = v.get("lines")
             if lines is None:
                 lines = [{"account": ln.account, "debit": ln.debit, "credit": ln.credit, "partner": ln.partner,
-                         "description": ln.description, "cost_center": ln.cost_center, "tax": ln.tax,
-                         "due_date": ln.due_date} for ln in entry.lines.all()]
+                         "description": ln.description, "cost_center": ln.cost_center, "project": ln.project,
+                         "tax": ln.tax, "due_date": ln.due_date} for ln in entry.lines.all()]
             specs, rate = self._specs(self.company, lines, entry.currency_id, v.get("rate"), entry.date)
             entry.rate = rate
             services.replace_lines(entry, specs)
