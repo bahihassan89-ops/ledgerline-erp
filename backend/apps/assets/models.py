@@ -130,3 +130,36 @@ class DepreciationLine(models.Model):
     class Meta:
         ordering = ["date"]
         unique_together = [("asset", "date")]
+
+
+class AucState(models.TextChoices):
+    IN_PROGRESS = "in_progress", "In progress"
+    CAPITALIZED = "capitalized", "Capitalized"
+
+
+@audited
+class AssetUnderConstruction(CompanyScoped):
+    """Capital work in progress / pre-operating costs (مشروعات تحت التنفيذ) -- item #22. Costs
+    accumulate in `wip_account` (account_type capital_wip) as ordinary vendor bills are posted to
+    it; no depreciation runs during this phase. services.capitalize_auc() reclasses the
+    accumulated total into a regular Asset in `target_category` once the in-service date is
+    known, and depreciation starts only from there -- never for the construction period."""
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    name_ar = models.CharField(max_length=200, blank=True)
+    wip_account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT, related_name="+")
+    target_category = models.ForeignKey(AssetCategory, on_delete=models.PROTECT, related_name="+")
+    cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    start_date = models.DateField()
+    state = models.CharField(max_length=20, choices=AucState.choices, default=AucState.IN_PROGRESS, db_index=True)
+    capitalized_date = models.DateField(null=True, blank=True)
+    capitalized_asset = models.OneToOneField(Asset, null=True, blank=True, on_delete=models.PROTECT,
+                                             related_name="from_auc")
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        unique_together = [("company", "code")]
+        ordering = ["code"]
+
+    def __str__(self):
+        return f"{self.code} {self.name}"

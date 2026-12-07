@@ -16,7 +16,7 @@ from apps.ledger.views import parse_date
 from apps.partners.models import Partner
 
 from . import services
-from .models import Asset, AssetCategory, DepreciationLine
+from .models import Asset, AssetCategory, AssetUnderConstruction, DepreciationLine
 
 
 class AssetCategorySerializer(CompanyScopedSerializer):
@@ -79,6 +79,34 @@ class AssetSerializer(CompanyScopedSerializer):
             if expiry and expiry > max_expiry:
                 raise serializers.ValidationError(
                     {"vat_suspension_expiry": "A VAT suspension cannot be extended beyond three years."})
+        return attrs
+
+
+class AssetUnderConstructionSerializer(CompanyScopedSerializer):
+    accumulated_cost = serializers.SerializerMethodField()
+    wip_account_label = serializers.SerializerMethodField()
+    target_category_name = serializers.CharField(source="target_category.name", read_only=True)
+    capitalized_asset_code = serializers.CharField(source="capitalized_asset.code", read_only=True, default=None)
+
+    class Meta:
+        model = AssetUnderConstruction
+        fields = ["id", "code", "name", "name_ar", "wip_account", "wip_account_label", "target_category",
+                  "target_category_name", "cost_center", "start_date", "state", "accumulated_cost",
+                  "capitalized_date", "capitalized_asset", "capitalized_asset_code", "notes"]
+        read_only_fields = ["state", "capitalized_date", "capitalized_asset"]
+
+    def get_wip_account_label(self, obj):
+        return f"{obj.wip_account.code} {obj.wip_account.name}"
+
+    def get_accumulated_cost(self, obj):
+        return str(services.auc_accumulated_cost(obj))
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.instance and self.instance.state != "in_progress":
+            locked = {"wip_account", "target_category", "start_date"}
+            if locked & set(attrs):
+                raise serializers.ValidationError("A capitalized construction project cannot change.")
         return attrs
 
 
@@ -173,3 +201,46 @@ class AssetViewSet(CompanyViewSet):
     def tax_depreciation(self, request):
         return Response(services.tax_depreciation(self.company, int(request.query_params.get(
             "year", timezone.localdate().year))))
+
+
+class AssetUnderConstructionViewSet(CompanyViewSet):
+    module_code = "assets"
+    queryset = AssetUnderConstruction.objects.select_related("target_category", "wip_account", "capitalized_asset")
+    serializer_class = AssetUnderConstructionSerializer
+    perms = {"list": "assets.asset.view", "cost_lines": "assets.asset.view", "unattached_wip": "assets.asset.view",
+             "create": "assets.asset.manage", "update": "assets.asset.manage", "destroy": "assets.asset.manage",
+             "attach_cost": "assets.asset.manage", "capitalize": "assets.asset.manage"}
+    filterset_fields = ["state"]
+    search_fields = ["code", "name"]
+    pagination_class = None
+
+    def perform_destroy(self, instance):
+        if instance.state != "in_progress" or instance.cost_lines.exists():
+            raise BusinessError("Only an empty, not-yet-capitalized construction project can be deleted.", "not_empty")
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="attach-cost")
+    def attach_cost(self, request, pk=None):
+        line = get_object_or_404(InvoiceLine, pk=request.data.get("line"), invoice__company=self.company)
+        auc = services.attach_bill_line_to_auc(self.get_object(), line, request.user)
+        return Response(self.get_serializer(auc).data)
+
+    @action(detail=True, methods=["post"])
+    def capitalize(self, request, pk=None):
+        asset = services.capitalize_auc(self.get_object(), parse_date(request.data.get("date"), timezone.localdate()),
+                                        request.user, request.data.get("code") or None)
+        return Response(AssetSerializer(asset).data, status=201)
+
+    @action(detail=True, url_path="cost-lines")
+    def cost_lines(self, request, pk=None):
+        auc = self.get_object()
+        return Response([{"line": l.pk, "bill": l.invoice.number, "date": l.invoice.date,
+                          "description": l.description, "amount": str(l.subtotal),
+                          "currency": l.invoice.currency_id} for l in auc.cost_lines.select_related("invoice")])
+
+    @action(detail=False, url_path="unattached-wip")
+    def unattached_wip(self, request):
+        return Response([{"line": l.pk, "bill": l.invoice.number, "date": l.invoice.date,
+                          "description": l.description, "account": f"{l.account.code} {l.account.name}",
+                          "account_id": l.account_id, "amount": str(l.subtotal), "currency": l.invoice.currency_id}
+                         for l in services.unattached_wip_costs(self.company)])

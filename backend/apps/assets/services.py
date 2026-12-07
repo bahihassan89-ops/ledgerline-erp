@@ -14,7 +14,8 @@ from apps.core.money import ZERO, D, round_to
 from apps.ledger import services as gl
 from apps.ledger.models import JournalLine
 
-from .models import Asset, AssetCategory, AssetState, DepreciationLine, Method, TaxMethod
+from .models import Asset, AssetCategory, AssetState, AssetUnderConstruction, AucState, DepreciationLine, Method, \
+    TaxMethod
 
 
 def month_end(d):
@@ -299,7 +300,7 @@ def create_from_bill_line(line, user, category=None, code=None):
     inv = line.invoice
     if inv.state != "posted" or inv.move_type != "in_invoice":
         raise BusinessError("The bill must be posted.", "invalid_state")
-    if line.account.account_type not in ("fixed_asset", "non_current_asset"):
+    if line.account.account_type not in ("fixed_asset", "non_current_asset", "biological_asset"):
         raise BusinessError("This bill line was not booked to a fixed-asset account.", "not_capex")
     if Asset.objects.filter(bill_line=line).exists():
         raise BusinessError("An asset already exists for this bill line.", "duplicate")
@@ -321,8 +322,83 @@ def unregistered_capex(company):
     """Posted bill lines on fixed-asset accounts with no asset record — a month-end control."""
     from apps.billing.models import InvoiceLine
     return (InvoiceLine.objects.filter(invoice__company=company, invoice__state="posted", invoice__move_type="in_invoice",
-                                       account__account_type__in=["fixed_asset", "non_current_asset"],
+                                       account__account_type__in=["fixed_asset", "non_current_asset", "biological_asset"],
                                        asset__isnull=True).select_related("invoice", "account"))
+
+
+def unattached_wip_costs(company):
+    """Posted bill lines on a capital-WIP account not yet attached to any construction-in-progress
+    project -- the item #22 analogue of unregistered_capex() above, for costs that haven't even
+    reached the construction-project stage yet."""
+    from apps.billing.models import InvoiceLine
+    return (InvoiceLine.objects.filter(invoice__company=company, invoice__state="posted", invoice__move_type="in_invoice",
+                                       account__account_type="capital_wip", auc__isnull=True)
+            .select_related("invoice", "account"))
+
+
+def auc_accumulated_cost(auc):
+    """Base-currency total of every posted vendor-bill line attached to this construction-in-
+    progress project -- this is already sitting as a real balance in `auc.wip_account` from
+    ordinary bill posting; capitalize_auc() below reclasses exactly this total out to the
+    finished asset, never a separately tracked number that could drift from the GL."""
+    total = ZERO
+    for line in auc.cost_lines.select_related("invoice"):
+        total += gl.to_base(auc.company, line.subtotal, line.invoice.rate)
+    return total
+
+
+@transaction.atomic
+def attach_bill_line_to_auc(auc, line, user):
+    """Tag a posted vendor-bill line booked to this project's WIP account as one of its
+    construction costs -- same convention as create_from_bill_line() above for a finished asset,
+    except one construction project accumulates many lines over time instead of exactly one."""
+    inv = line.invoice
+    if inv.state != "posted" or inv.move_type != "in_invoice":
+        raise BusinessError("The bill must be posted.", "invalid_state")
+    if auc.state != AucState.IN_PROGRESS:
+        raise BusinessError("This construction project has already been capitalized.", "invalid_state")
+    if line.account_id != auc.wip_account_id:
+        raise BusinessError("This bill line was not booked to the construction project's WIP account.", "not_wip")
+    if line.auc_id:
+        raise BusinessError("This bill line is already attached to a construction project.", "duplicate")
+    line.auc = auc
+    line.save(update_fields=["auc"])
+    audit.record("attach_cost", auc, {"line": line.pk, "bill": inv.number, "amount": str(line.subtotal)})
+    return auc
+
+
+@transaction.atomic
+def capitalize_auc(auc, in_service_date, user, code=None):
+    """Reclass the accumulated construction cost (Dr the target fixed-asset account, Cr the WIP
+    account) and create the resulting Asset -- depreciation is computed from `in_service_date`
+    only (see compute_schedule), never from the construction period, which is the whole point of
+    keeping the cost in a non-depreciating WIP account until now."""
+    auc = AssetUnderConstruction.objects.select_for_update().select_related(
+        "target_category", "company", "wip_account").get(pk=auc.pk)
+    if auc.state != AucState.IN_PROGRESS:
+        raise BusinessError("This construction project has already been capitalized.", "invalid_state")
+    cost = auc_accumulated_cost(auc)
+    if cost <= 0:
+        raise BusinessError("No costs have been attached to this construction project yet.", "no_cost")
+    if in_service_date < auc.start_date:
+        raise BusinessError("In-service date cannot be before the construction project started.", "invalid_date")
+    cat = auc.target_category
+    n = Asset.objects.filter(company=auc.company).count() + 1
+    asset = Asset.objects.create(
+        company=auc.company, code=code or f"FA-{n:05d}", name=auc.name, name_ar=auc.name_ar, category=cat,
+        acquisition_date=auc.start_date, in_service_date=in_service_date, cost=cost,
+        useful_life_months=cat.useful_life_months, method=cat.method, declining_rate=cat.declining_rate,
+        cost_center=auc.cost_center, created_by=user)
+    specs = [gl.LineSpec(account=cat.asset_account, debit=cost, description=f"Capitalize {auc.code}"),
+             gl.LineSpec(account=auc.wip_account, credit=cost, description=f"Capitalize {auc.code}")]
+    entry = gl.create_entry(auc.company, gl.journal_for(auc.company, "general_journal", "general"), in_service_date,
+                            specs, user=user, reference=f"Capitalize {auc.code}",
+                            narration=f"Capitalize {auc} to {cat.name}", source=("auc", auc.pk))
+    gl.post_entry(entry, user, allow_control=True)
+    auc.state, auc.capitalized_date, auc.capitalized_asset = AucState.CAPITALIZED, in_service_date, asset
+    auc.save(update_fields=["state", "capitalized_date", "capitalized_asset", "updated_at"])
+    audit.record("capitalize", auc, {"asset": asset.pk, "cost": str(cost), "entry": entry.number})
+    return asset
 
 
 def register(company, as_of):
@@ -347,7 +423,7 @@ def register(company, as_of):
         agg = JournalLine.objects.filter(company=company, posted=True, date__lte=as_of,
                                          account__account_type__in=types).aggregate(d=Sum("debit"), c=Sum("credit"))
         return (agg["d"] or ZERO) - (agg["c"] or ZERO)
-    gl_cost = gl_bal(["fixed_asset", "non_current_asset"])
+    gl_cost = gl_bal(["fixed_asset", "non_current_asset", "biological_asset"])
     gl_acc = -gl_bal(["accumulated_depreciation"])
     return {"as_of": as_of, "rows": rows, "total_cost": str(totals["cost"]),
             "total_accumulated": str(totals["accumulated"]),
