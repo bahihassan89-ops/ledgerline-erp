@@ -62,7 +62,7 @@ CHART = [
                 ("120104", "Motor Vehicles", "وسائل نقل وانتقال", "fixed_asset"),
                 ("120105", "Furniture and Fixtures", "أثاث وتجهيزات", "fixed_asset"),
                 ("120106", "Computers and IT Equipment", "أجهزة حاسب آلي ونظم معلومات", "fixed_asset"),
-                ("120107", "Projects Under Construction", "مشروعات تحت التنفيذ", "fixed_asset"),
+                ("120107", "Projects Under Construction", "مشروعات تحت التنفيذ", "capital_wip"),
             ]),
             ("1202", "Accumulated Depreciation", "مجمع الإهلاك", "group", [
                 ("120202", "Accumulated Depreciation — Buildings", "مجمع إهلاك المباني", "accumulated_depreciation"),

@@ -35,6 +35,9 @@ ACCOUNT_TYPES = {
     "fixed_asset": AccountClass.ASSET,
     "accumulated_depreciation": AccountClass.ASSET,  # contra-asset (credit balance)
     "non_current_asset": AccountClass.ASSET,
+    "capital_wip": AccountClass.ASSET,         # assets under construction / pre-operating costs, not depreciated
+    "biological_asset": AccountClass.ASSET,    # orchards, livestock etc. for agricultural companies
+
     "payable": AccountClass.LIABILITY,
     "current_liability": AccountClass.LIABILITY,
     "tax_output": AccountClass.LIABILITY,

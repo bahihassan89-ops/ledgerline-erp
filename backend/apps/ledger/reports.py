@@ -220,6 +220,7 @@ def branch_income_statement(company, date_from, date_to, max_level=None):
 CF_DEFAULT = {
     "cash": "cash", "bank": "cash",
     "fixed_asset": "investing", "non_current_asset": "investing",
+    "capital_wip": "investing", "biological_asset": "investing",
     "non_current_liability": "financing", "equity": "financing",
     "retained_earnings": "financing", "accumulated_depreciation": "operating",
 }
@@ -236,6 +237,8 @@ CF_LABELS = {
     "accumulated_depreciation": "Depreciation and amortisation",
     "fixed_asset": "Purchase / disposal of property, plant and equipment",
     "non_current_asset": "Purchase / disposal of intangible and other non-current assets",
+    "capital_wip": "Additions to assets under construction",
+    "biological_asset": "Purchase / disposal of biological assets",
     "non_current_liability": "Proceeds / (repayment) of long-term borrowings",
     "equity": "Capital contributed / (withdrawn)",
     "retained_earnings": "Dividends and other movements in retained earnings",
@@ -289,7 +292,7 @@ def cash_flow(company, date_from, date_to):
                 disposal_result += move
                 sections["operating"]["(Gain) / loss on disposal of fixed assets"] += move
             continue
-        if is_disposal and r["account__account_type"] in ("fixed_asset", "non_current_asset"):
+        if is_disposal and r["account__account_type"] in ("fixed_asset", "non_current_asset", "biological_asset"):
             disposal_cost += move
             continue
         if is_disposal and r["account__account_type"] == "accumulated_depreciation":
