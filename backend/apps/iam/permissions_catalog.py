@@ -30,6 +30,7 @@ CATALOG = {
     "ledger.period.post_closed": "Post into a closed (not locked) period",
     "ledger.year.close": "Run year-end closing",
     "ledger.report.view": "View financial reports",
+    "ledger.cit_worksheet.manage": "Manage the corporate income tax computation worksheet",
     # Partners
     "partners.partner.view": "View customers and vendors",
     "partners.partner.manage": "Create/edit customers and vendors",
@@ -127,6 +128,7 @@ CONTROLLER = SENIOR + [
     "partners.bank_change.verify",
     "core.currency.manage", "approvals.rule.manage", "assets.depreciation.run",
     "assets.asset.dispose", "ledger.revaluation.run", "ledger.import.run", "planning.budget.manage",
+    "ledger.cit_worksheet.manage",
     # ledger.tax.manage and einvoice.settings.manage are still held here (Controller remains the
     # day-to-day owner of tax codes / ETA config), but a *rate*/setting *change* additionally goes
     # through maker-checker (see apps.ledger.services.request_tax_rate_change and

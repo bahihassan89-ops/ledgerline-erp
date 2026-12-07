@@ -19,9 +19,9 @@ from apps.integrations.views import ApiKeyViewSet, WebhookDeliveryViewSet, Webho
 from apps.inventory.views import (InventoryCountViewSet, LotViewSet, ProductCategoryViewSet, ProductViewSet,
                                   SerialNumberViewSet, StockMoveViewSet, StockQuantViewSet, WarehouseViewSet)
 from apps.ledger.dashboard import DashboardView
-from apps.ledger.views import (AccountingSettingsView, AccountViewSet, FiscalPeriodViewSet, FiscalYearViewSet,
-                               GlobalReportView, JournalEntryViewSet, JournalViewSet, ReportView,
-                               TaxRateChangeRequestViewSet, TaxViewSet)
+from apps.ledger.views import (AccountingSettingsView, AccountViewSet, CitWorksheetViewSet, FiscalPeriodViewSet,
+                               FiscalYearViewSet, GlobalReportView, JournalEntryViewSet, JournalViewSet,
+                               ReportView, TaxRateChangeRequestViewSet, TaxViewSet)
 from apps.partners.views import PartnerBankChangeRequestViewSet, PartnerViewSet, PaymentTermViewSet
 from apps.purchasing.views import PurchaseOrderViewSet
 from apps.sales.views import SalesOrderViewSet
@@ -52,6 +52,7 @@ r.register("journals", JournalViewSet)
 r.register("taxes", TaxViewSet)
 r.register("tax-rate-change-requests", TaxRateChangeRequestViewSet)
 r.register("fiscal-years", FiscalYearViewSet)
+r.register("cit-worksheets", CitWorksheetViewSet)
 r.register("fiscal-periods", FiscalPeriodViewSet)
 r.register("journal-entries", JournalEntryViewSet)
 r.register("partners", PartnerViewSet)

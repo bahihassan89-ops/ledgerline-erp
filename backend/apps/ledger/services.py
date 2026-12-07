@@ -20,9 +20,9 @@ from apps.core.exceptions import BusinessError
 from apps.core.models import Branch, ExchangeRate, Sequence
 from apps.core.money import ZERO, D, round_to
 
-from .models import (PL_CLASSES, Account, AccountingSettings, ClosedPeriodPostingRequest, EntryState, FiscalPeriod,
-                     FiscalYear, Journal, JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax,
-                     TaxRateChangeRequest, YearEndCloseRequest)
+from .models import (PL_CLASSES, Account, AccountingSettings, CitWorksheetState, ClosedPeriodPostingRequest,
+                     EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine, PeriodReopenRequest,
+                     PeriodState, Tax, TaxRateChangeRequest, YearEndCloseRequest)
 
 # Tax control accounts (output/input VAT, WHT payable/receivable): per the FC review, these must only
 # be posted by tax codes (sub-ledger invoices/bills -- always allow_control=True already) or by a
@@ -610,3 +610,24 @@ def apply_tax_rate_change(req, user):
     audit.record("apply_tax_rate_change", tax, {"request": req.pk, "old_rate": str(req.current_rate),
                                                 "new_rate": str(req.proposed_rate)})
     return tax
+
+
+def finalize_cit_worksheet(ws, user):
+    """Item #24 -- lock the worksheet once the Financial Controller is done with it. Purely a
+    flag: booking tax_due is a normal manual journal entry against the existing Corporate
+    Income Tax Expense/Payable accounts, same as before this worksheet existed."""
+    if ws.state == CitWorksheetState.FINAL:
+        raise BusinessError("This worksheet is already final.", "already_final")
+    ws.state = CitWorksheetState.FINAL
+    ws.save(update_fields=["state"])
+    audit.record("finalize", ws, {"tax_due": str(ws.tax_due)})
+    return ws
+
+
+def reopen_cit_worksheet(ws, user):
+    if ws.state == CitWorksheetState.DRAFT:
+        raise BusinessError("This worksheet is already in draft.", "already_draft")
+    ws.state = CitWorksheetState.DRAFT
+    ws.save(update_fields=["state"])
+    audit.record("reopen", ws, {})
+    return ws

@@ -1,9 +1,10 @@
 from rest_framework import serializers
 
-from apps.core.serializers_base import CompanyScopedSerializer
+from apps.core.serializers_base import CompanyScopedSerializer, DocumentSerializer
 
-from .models import (Account, AccountingSettings, ClosedPeriodPostingRequest, FiscalPeriod, FiscalYear, Journal,
-                     JournalEntry, JournalLine, PeriodReopenRequest, Tax, TaxRateChangeRequest, YearEndCloseRequest)
+from .models import (Account, AccountingSettings, CitAdjustmentLine, CitWorksheet, ClosedPeriodPostingRequest,
+                     FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine, PeriodReopenRequest, Tax,
+                     TaxRateChangeRequest, YearEndCloseRequest)
 
 
 class AccountSerializer(CompanyScopedSerializer):
@@ -60,6 +61,31 @@ class FiscalYearSerializer(serializers.ModelSerializer):
         model = FiscalYear
         fields = ["id", "name", "start_date", "end_date", "closed", "closing_entry", "closing_entry_number", "periods"]
         read_only_fields = fields
+
+
+class CitAdjustmentLineSerializer(CompanyScopedSerializer):
+    id = serializers.IntegerField(required=False)
+
+    class Meta:
+        model = CitAdjustmentLine
+        fields = ["id", "description", "amount"]
+
+
+class CitWorksheetSerializer(DocumentSerializer):
+    line_model = CitAdjustmentLine
+    line_fk = "worksheet"
+    lines = CitAdjustmentLineSerializer(many=True)
+    fiscal_year_name = serializers.CharField(source="fiscal_year.name", read_only=True)
+    adjustments_total = serializers.ReadOnlyField()
+    taxable_income = serializers.ReadOnlyField()
+    tax_due = serializers.ReadOnlyField()
+
+    class Meta:
+        model = CitWorksheet
+        fields = ["id", "fiscal_year", "fiscal_year_name", "accounting_profit", "thin_cap_disallowed_interest",
+                  "bad_debt_disallowed", "dividend_exemption", "withholding_credits", "notes", "state", "lines",
+                  "adjustments_total", "taxable_income", "tax_due"]
+        read_only_fields = ["state"]
 
 
 class TaxSerializer(CompanyScopedSerializer):

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { JournalSelect } from '../components/pickers'
 import { DataTable, Field, PageHead, Tabs, useAction } from '../components/ui'
-import { post } from '../lib/api'
+import { patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { parseCSV } from '../lib/csv'
 import { download, money, today } from '../lib/format'
@@ -114,5 +114,92 @@ export function Imports() {
         {result && <div className="alert ok"><pre className="mono" style={{ margin: 0 }}>{JSON.stringify(result, null, 2)}</pre></div>}
       </div>
     </>
+  )
+}
+
+const CIT_FIELDS: [string, string][] = [
+  ['accounting_profit', 'Accounting profit before tax'],
+  ['thin_cap_disallowed_interest', 'Thin-cap disallowed interest (2:1 debt/equity)'],
+  ['bad_debt_disallowed', "Bad debt disallowed (Law 151/2026)"],
+  ['dividend_exemption', 'Dividend exemption'],
+  ['withholding_credits', 'Withholding tax credits'],
+]
+
+function blankCitWorksheet(fyId: number) {
+  return { id: null, fiscal_year: fyId, accounting_profit: '0', thin_cap_disallowed_interest: '0',
+    bad_debt_disallowed: '0', dividend_exemption: '0', withholding_credits: '0', notes: '', lines: [] }
+}
+
+export function CitWorksheetPage() {
+  const { data: years } = useFetch<any[]>('/fiscal-years/')
+  const { data: worksheets, reload } = useFetch<any[]>('/cit-worksheets/')
+  const [fyId, setFyId] = useState<number | null>(null)
+  const existing = worksheets?.find((w) => w.fiscal_year === fyId) ?? null
+  return (
+    <>
+      <PageHead title="CIT Worksheet — ضريبة الدخل على الشركات" sub="Manual corporate income tax computation at 22.5%: tax adjustments, thin capitalisation, bad-debt add-backs, the dividend exemption and withholding credits. This only computes the number — book it with a normal journal entry against Corporate Income Tax Expense/Payable." />
+      <div className="card card-body"><Field label="Fiscal year"><select value={fyId ?? ''} onChange={(e) => setFyId(e.target.value ? Number(e.target.value) : null)}><option value="">Choose a fiscal year…</option>{years?.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}</select></Field></div>
+      {fyId && <CitWorksheetForm key={fyId} fyId={fyId} initial={existing ?? blankCitWorksheet(fyId)} onSaved={reload} />}
+    </>
+  )
+}
+
+function CitWorksheetForm({ fyId, initial, onSaved }: { fyId: number; initial: any; onSaved: () => void }) {
+  const { can, company } = useAuth()
+  const [ws, setWs] = useState(initial)
+  const { run, busy } = useAction()
+  const manage = can('ledger.cit_worksheet.manage')
+  const editable = manage && ws.state !== 'final'
+  const setLine = (i: number, patchv: Partial<{ description: string; amount: string }>) =>
+    setWs({ ...ws, lines: ws.lines.map((l: any, j: number) => (j === i ? { ...l, ...patchv } : l)) })
+
+  const save = async () => {
+    const body = {
+      fiscal_year: fyId,
+      accounting_profit: ws.accounting_profit || '0',
+      thin_cap_disallowed_interest: ws.thin_cap_disallowed_interest || '0',
+      bad_debt_disallowed: ws.bad_debt_disallowed || '0',
+      dividend_exemption: ws.dividend_exemption || '0',
+      withholding_credits: ws.withholding_credits || '0',
+      notes: ws.notes || '',
+      lines: ws.lines.map((l: any) => ({ id: l.id, description: l.description, amount: l.amount || '0' })),
+    }
+    const r = await run(() => (ws.id ? patch(`/cit-worksheets/${ws.id}/`, body) : post('/cit-worksheets/', body)),
+                        'Worksheet saved')
+    if (r) { setWs(r); onSaved() }
+  }
+  const finalize = async () => { const r = await run(() => post(`/cit-worksheets/${ws.id}/finalize/`), 'Finalized'); if (r) { setWs(r); onSaved() } }
+  const reopen = async () => { const r = await run(() => post(`/cit-worksheets/${ws.id}/reopen/`), 'Reopened'); if (r) { setWs(r); onSaved() } }
+
+  return (
+    <div className="card card-body stack">
+      <div className="toolbar">
+        <span className={`badge ${ws.state === 'final' ? 'ok' : 'warn'}`}>{ws.state === 'final' ? 'Final' : 'Draft'}</span>
+        <span style={{ flex: 1 }} />
+        {ws.id && manage && (ws.state === 'draft'
+          ? <button className="sm" disabled={busy} onClick={finalize}>Finalize</button>
+          : <button className="sm" disabled={busy} onClick={reopen}>Reopen</button>)}
+      </div>
+      <div className="grid form">
+        {CIT_FIELDS.map(([k, l]) => <Field key={k} label={l}><input className="num" disabled={!editable} value={ws[k]} onChange={(e) => setWs({ ...ws, [k]: e.target.value })} /></Field>)}
+      </div>
+      <Field label="Notes"><textarea disabled={!editable} value={ws.notes} onChange={(e) => setWs({ ...ws, notes: e.target.value })} /></Field>
+      <div className="card-head"><h3>Other tax adjustments</h3><span className="muted">Add-backs (positive) and deductions (negative) not covered above.</span></div>
+      <table className="data"><tbody>
+        {ws.lines.map((l: any, i: number) => (
+          <tr key={i}>
+            <td><input disabled={!editable} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
+            <td style={{ width: 160 }}><input className="num" disabled={!editable} value={l.amount} onChange={(e) => setLine(i, { amount: e.target.value })} /></td>
+            <td>{editable && <button className="sm ghost" onClick={() => setWs({ ...ws, lines: ws.lines.filter((_: any, j: number) => j !== i) })}>✕</button>}</td>
+          </tr>))}
+      </tbody></table>
+      {editable && <button className="sm" onClick={() => setWs({ ...ws, lines: [...ws.lines, { description: '', amount: '0' }] })}>+ Add adjustment</button>}
+      {ws.id && <div className="grid form">
+        <Field label="Adjustments total"><b>{money(ws.adjustments_total, company?.base_currency)}</b></Field>
+        <Field label="Taxable income"><b>{money(ws.taxable_income, company?.base_currency)}</b></Field>
+        <Field label="Tax due (22.5%)"><b>{money(ws.tax_due, company?.base_currency)}</b></Field>
+      </div>}
+      {editable && <div className="row"><span style={{ flex: 1 }} /><button className="primary" disabled={busy} onClick={save}>Save</button></div>}
+    </div>
   )
 }

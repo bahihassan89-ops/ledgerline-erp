@@ -19,7 +19,7 @@ import Eta from './pages/Eta'
 import { LandedCosts } from './pages/Inventory'
 import Manufacturing from './pages/Manufacturing'
 import { Cheques, ChequeInstalmentPlans, GuaranteeCheques } from './pages/Payments'
-import { CloseChecklist, Imports, Revaluation } from './pages/PeriodEnd'
+import { CitWorksheetPage, CloseChecklist, Imports, Revaluation } from './pages/PeriodEnd'
 import { Budgets, Recurring } from './pages/Planning'
 import Print from './pages/Print'
 import { CompanyApprovals, CompanyProvisioning } from './pages/Company'
@@ -115,6 +115,7 @@ function Routed() {
         <Route path="/close" element={<CloseChecklist />} />
         <Route path="/revaluation" element={<Revaluation />} />
         <Route path="/imports" element={<Imports />} />
+        <Route path="/cit-worksheet" element={<CitWorksheetPage />} />
         <Route path="/company-provisioning" element={<CompanyProvisioning />} />
         <Route path="/company-approvals" element={<CompanyApprovals />} />
         <Route path="/team-activity" element={<TeamActivity />} />

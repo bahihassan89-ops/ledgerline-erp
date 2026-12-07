@@ -285,6 +285,71 @@ class Tax(CompanyScoped):
         return f"{self.code} ({self.rate}%)"
 
 
+class CitWorksheetState(models.TextChoices):
+    DRAFT = "draft", "Draft"
+    FINAL = "final", "Final"
+
+
+@audited
+class CitWorksheet(CompanyScoped):
+    """Item #24 -- FC's review: "Keep it manual in phase 1 with a computation worksheet at
+    22.5%: tax adjustments, thin capitalisation (2:1), bad-debt rules (Law 151/2026), withholding
+    credits and the dividend exemption." This only computes the corporate income tax due for a
+    fiscal year; booking it stays a normal manual journal entry against the existing Corporate
+    Income Tax Expense/Payable accounts -- nothing here posts to the ledger."""
+    fiscal_year = models.ForeignKey(FiscalYear, on_delete=models.PROTECT, related_name="cit_worksheets")
+    accounting_profit = models.DecimalField(
+        **MONEY, help_text="Net profit before tax per the financial statements.")
+    thin_cap_disallowed_interest = models.DecimalField(
+        **MONEY, help_text="Interest expense added back where debt exceeds 2:1 of equity.")
+    bad_debt_disallowed = models.DecimalField(
+        **MONEY, help_text="Bad-debt write-offs that fail Law 151/2026's deductibility criteria, added back.")
+    dividend_exemption = models.DecimalField(
+        **MONEY, help_text="Dividend income exempt from corporate income tax, deducted from the taxable base.")
+    withholding_credits = models.DecimalField(
+        **MONEY, help_text="Withholding tax already suffered, credited against the tax due.")
+    notes = models.TextField(blank=True)
+    state = models.CharField(max_length=5, choices=CitWorksheetState.choices, default=CitWorksheetState.DRAFT)
+
+    class Meta:
+        unique_together = [("company", "fiscal_year")]
+        ordering = ["-fiscal_year__start_date"]
+
+    def __str__(self):
+        return f"CIT worksheet {self.fiscal_year}"
+
+    @property
+    def adjustments_total(self):
+        return sum((line.amount for line in self.lines.all()), Decimal("0"))
+
+    @property
+    def taxable_income(self):
+        return (self.accounting_profit + self.adjustments_total + self.thin_cap_disallowed_interest
+                + self.bad_debt_disallowed - self.dividend_exemption)
+
+    @property
+    def tax_due(self):
+        base = max(self.taxable_income, Decimal("0"))
+        return (base * Decimal("0.225")).quantize(Decimal("0.01")) - self.withholding_credits
+
+
+class CitAdjustmentLine(models.Model):
+    """A free-form book-to-tax adjustment (e.g. non-deductible entertainment, excess tax
+    depreciation). The thin-cap/bad-debt/dividend/withholding adjustments the FC named
+    specifically get their own dedicated fields on CitWorksheet above; this covers everything
+    else."""
+    worksheet = models.ForeignKey(CitWorksheet, on_delete=models.CASCADE, related_name="lines")
+    sequence = models.PositiveSmallIntegerField(default=0)
+    description = models.CharField(max_length=200)
+    amount = models.DecimalField(**MONEY, help_text="Positive adds back to taxable income; negative deducts.")
+
+    class Meta:
+        ordering = ["sequence", "id"]
+
+    def __str__(self):
+        return f"{self.description}: {self.amount}"
+
+
 @audited
 class TaxRateChangeRequest(CompanyScoped):
     """The maker-checker 'document' the generic approval engine (apps.approvals) acts on for a

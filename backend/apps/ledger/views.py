@@ -18,13 +18,13 @@ from apps.core.models import Branch
 from apps.iam.access import ErpPermission, GlobalPermission, has_perm, require, require_global, resolve_company
 
 from . import reports, services
-from .models import (Account, ClosedPeriodPostingRequest, EntryState, FiscalPeriod, FiscalYear, Journal,
-                     JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest,
-                     YearEndCloseRequest)
-from .serializers import (AccountingSettingsSerializer, AccountSerializer, ClosedPeriodPostingRequestSerializer,
-                          FiscalPeriodSerializer, FiscalYearSerializer, JournalEntrySerializer, JournalSerializer,
-                          PeriodReopenRequestSerializer, TaxRateChangeRequestSerializer, TaxSerializer,
-                          YearEndCloseRequestSerializer)
+from .models import (Account, CitWorksheet, ClosedPeriodPostingRequest, EntryState, FiscalPeriod, FiscalYear,
+                     Journal, JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax,
+                     TaxRateChangeRequest, YearEndCloseRequest)
+from .serializers import (AccountingSettingsSerializer, AccountSerializer, CitWorksheetSerializer,
+                          ClosedPeriodPostingRequestSerializer, FiscalPeriodSerializer, FiscalYearSerializer,
+                          JournalEntrySerializer, JournalSerializer, PeriodReopenRequestSerializer,
+                          TaxRateChangeRequestSerializer, TaxSerializer, YearEndCloseRequestSerializer)
 
 
 def parse_date(value, default=None, name="date"):
@@ -109,6 +109,26 @@ class TaxRateChangeRequestViewSet(CompanyViewSet):
     def apply(self, request, pk=None):
         services.apply_tax_rate_change(self.get_object(), request.user)
         return Response(self.get_serializer(self.get_object()).data)
+
+
+class CitWorksheetViewSet(CompanyViewSet):
+    """Item #24 -- FC: keep corporate income tax manual in phase 1, but give the computation its
+    own worksheet (tax adjustments, thin capitalisation, bad-debt add-backs, the dividend
+    exemption and withholding credits) instead of a spreadsheet off to the side."""
+    queryset = CitWorksheet.objects.select_related("fiscal_year").prefetch_related("lines")
+    serializer_class = CitWorksheetSerializer
+    perms = {"list": "ledger.report.view", "retrieve": "ledger.report.view", "*": "ledger.cit_worksheet.manage"}
+    pagination_class = None
+
+    @action(detail=True, methods=["post"])
+    def finalize(self, request, pk=None):
+        ws = services.finalize_cit_worksheet(self.get_object(), request.user)
+        return Response(self.get_serializer(ws).data)
+
+    @action(detail=True, methods=["post"])
+    def reopen(self, request, pk=None):
+        ws = services.reopen_cit_worksheet(self.get_object(), request.user)
+        return Response(self.get_serializer(ws).data)
 
 
 class FiscalYearViewSet(CompanyReadOnlyViewSet):

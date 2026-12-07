@@ -11,7 +11,7 @@ type Item = { to: string; label: string; ico: string; perm?: string | string[]; 
 // tracking (see HeartbeatView) -- it doesn't need to be exhaustive, just informative.
 const MODULE_BY_PATH: Record<string, string> = {
   '/': 'ledger', '/accounts': 'ledger', '/journal-entries': 'ledger', '/periods': 'ledger', '/reports': 'ledger',
-  '/close': 'ledger', '/revaluation': 'ledger', '/imports': 'ledger', '/settings': 'ledger',
+  '/close': 'ledger', '/revaluation': 'ledger', '/imports': 'ledger', '/cit-worksheet': 'ledger', '/settings': 'ledger',
   '/sales-orders': 'sales', '/invoices': 'billing', '/receipts': 'billing', '/customers': 'partners',
   '/purchase-orders': 'purchasing', '/bills': 'billing', '/vendor-payments': 'billing', '/vendors': 'partners',
   '/products': 'inventory', '/stock': 'inventory', '/landed-costs': 'inventory',
@@ -38,6 +38,7 @@ const NAV: [string, Item[]][] = [
     { to: '/periods', label: 'Fiscal Periods', ico: '◷', perm: 'ledger.entry.view' },
     { to: '/revaluation', label: 'FX Revaluation', ico: '¤', perm: 'ledger.report.view' },
     { to: '/imports', label: 'Imports & Go-Live', ico: '⇪', perm: 'ledger.import.run' },
+    { to: '/cit-worksheet', label: 'CIT Worksheet', ico: '§', perm: 'ledger.report.view' },
   ]],
   ['Treasury', [
     { to: '/banking', label: 'Bank Reconciliation', ico: '⌂', perm: 'banking.statement.view' },
