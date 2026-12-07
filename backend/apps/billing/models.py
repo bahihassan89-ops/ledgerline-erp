@@ -134,6 +134,10 @@ class InvoiceLine(models.Model):
     total = models.DecimalField(**MONEY)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    # Item #22 -- set only via apps.assets.services.attach_bill_line_to_auc, not through the normal
+    # invoice-editing form: tags this cost as one of a construction-in-progress project's costs.
+    auc = models.ForeignKey("assets.AssetUnderConstruction", null=True, blank=True, on_delete=models.PROTECT,
+                            related_name="cost_lines")
     sales_line = models.ForeignKey("sales.SalesOrderLine", null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="invoice_lines")
     purchase_line = models.ForeignKey("purchasing.PurchaseOrderLine", null=True, blank=True,
