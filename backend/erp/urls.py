@@ -19,9 +19,10 @@ from apps.integrations.views import ApiKeyViewSet, WebhookDeliveryViewSet, Webho
 from apps.inventory.views import (InventoryCountViewSet, LotViewSet, ProductCategoryViewSet, ProductViewSet,
                                   SerialNumberViewSet, StockMoveViewSet, StockQuantViewSet, WarehouseViewSet)
 from apps.ledger.dashboard import DashboardView
-from apps.ledger.views import (AccountingSettingsView, AccountViewSet, CitWorksheetViewSet, FiscalPeriodViewSet,
-                               FiscalYearViewSet, GlobalReportView, JournalEntryViewSet, JournalViewSet,
-                               ReportView, TaxRateChangeRequestViewSet, TaxViewSet)
+from apps.ledger.views import (AccountingSettingsView, AccountViewSet, CitWorksheetViewSet,
+                               ConsolidationEliminationView, FiscalPeriodViewSet, FiscalYearViewSet,
+                               GlobalReportView, JournalEntryViewSet, JournalViewSet, ReportView,
+                               TaxRateChangeRequestViewSet, TaxViewSet)
 from apps.partners.views import PartnerBankChangeRequestViewSet, PartnerViewSet, PaymentTermViewSet
 from apps.purchasing.views import PurchaseOrderViewSet
 from apps.sales.views import SalesOrderViewSet
@@ -123,6 +124,7 @@ urlpatterns = [
     path("api/push/public-key/", lambda request: JsonResponse({"key": settings.WEBPUSH_PUBLIC_KEY})),
     path("api/reports/<slug:name>/", ReportView.as_view()),
     path("api/global-reports/<slug:name>/", GlobalReportView.as_view()),
+    path("api/consolidation/eliminate/", ConsolidationEliminationView.as_view()),
     path("api/export/xlsx/", ExportXlsxView.as_view()),
     path("api/eta-settings/", EtaSettingsView.as_view()),
     path("api/close-checklist/", ChecklistView.as_view()),

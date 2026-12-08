@@ -507,6 +507,64 @@ def consolidated_trial_balance(companies, date_from, date_to, max_level=None):
             "consolidated": {"rows": consolidated_rows, "totals": {k: str(v) for k, v in grand.items()}}}
 
 
+def consolidated_balance_sheet(companies, as_of, max_level=None):
+    """Each company's own balance sheet plus a naive consolidated roll-up -- straight sum by
+    account code within each class, across every company -- mirroring consolidated_trial_balance's
+    shape and caveats (shared chart-of-accounts codes assumed). No intercompany eliminations are
+    applied inside this function: the caller (GlobalReportView) includes the group's elimination-
+    ledger company as just another entry in `companies` once one exists (its posted elimination
+    entries then net out through this same straight sum), and reports
+    "intercompany_eliminated": False when one hasn't been created yet -- see
+    apps.ledger.consolidation."""
+    per_company, names = [], {}
+    class_rows, class_label, scalar = defaultdict(lambda: defaultdict(lambda: ZERO)), {}, defaultdict(lambda: ZERO)
+    for c in companies:
+        bs = balance_sheet(c, as_of, max_level=max_level)
+        per_company.append({"company_id": c.pk, "company": c.name, "balance_sheet": bs})
+        for s in bs["sections"]:
+            class_label[s["class"]] = s["label"]
+            for r in s["rows"]:
+                names[r["code"]] = r["name"]
+                class_rows[s["class"]][r["code"]] += Decimal(r["amount"])
+        for k in ("current_year_result", "total_assets", "total_liabilities", "total_equity",
+                  "total_liabilities_and_equity"):
+            scalar[k] += Decimal(bs[k])
+    sections = []
+    for cls, rows_by_code in class_rows.items():
+        rows = [{"code": code, "name": names[code], "amount": str(amt)}
+               for code, amt in sorted(rows_by_code.items()) if amt]
+        sections.append({"class": cls, "label": class_label[cls], "rows": rows,
+                         "total": str(sum(rows_by_code.values(), ZERO))})
+    return {"as_of": as_of, "companies": per_company,
+            "consolidated": {"sections": sections, **{k: str(v) for k, v in scalar.items()},
+                             "balanced": scalar["total_assets"] == scalar["total_liabilities_and_equity"]}}
+
+
+def consolidated_income_statement(companies, date_from, date_to, max_level=None):
+    """Each company's own income statement plus a naive consolidated roll-up, same shape/caveats
+    as consolidated_balance_sheet() above."""
+    per_company, names = [], {}
+    class_rows, class_label, scalar = defaultdict(lambda: defaultdict(lambda: ZERO)), {}, defaultdict(lambda: ZERO)
+    for c in companies:
+        inc = income_statement(c, date_from, date_to, max_level=max_level)
+        per_company.append({"company_id": c.pk, "company": c.name, "income_statement": inc})
+        for s in inc["sections"]:
+            class_label[s["class"]] = s["label"]
+            for r in s["rows"]:
+                names[r["code"]] = r["name"]
+                class_rows[s["class"]][r["code"]] += Decimal(r["amount"])
+        for k in ("revenue", "cost_of_sales", "gross_profit", "total_income", "total_expense", "net_profit"):
+            scalar[k] += Decimal(inc[k])
+    sections = []
+    for cls, rows_by_code in class_rows.items():
+        rows = [{"code": code, "name": names[code], "amount": str(amt)}
+               for code, amt in sorted(rows_by_code.items()) if amt]
+        sections.append({"class": cls, "label": class_label[cls], "rows": rows,
+                         "total": str(sum(rows_by_code.values(), ZERO))})
+    return {"date_from": date_from, "date_to": date_to, "companies": per_company,
+            "consolidated": {"sections": sections, **{k: str(v) for k, v in scalar.items()}}}
+
+
 def comparative(fn, company, current, previous, **kw):
     """Run a statement for two periods and attach `previous` amounts to every row (by account)."""
     cur, prev = fn(company, *current, **kw), fn(company, *previous, **kw)

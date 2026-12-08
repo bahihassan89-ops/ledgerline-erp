@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AccountSelect, CurrencySelect, JournalSelect, UserSelect } from '../components/pickers'
+import { AccountSelect, CompanySelect, CurrencySelect, JournalSelect, UserSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, Tabs, useAction } from '../components/ui'
 import { get, patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -157,6 +157,18 @@ function CompanyTab() {
       <Field label={t('Bill price tolerance %', 'نسبة تحمل سعر الفاتورة %')} hint={t('3-way match: allowed excess over PO price', 'المطابقة الثلاثية: الزيادة المسموحة عن سعر أمر الشراء')}><input className="num" value={data.bill_price_tolerance_pct} onChange={(e) => set('bill_price_tolerance_pct', e.target.value)} disabled={ro} /></Field>
     </div>
     <Field label={t('Address', 'العنوان')}><textarea rows={2} value={data.address} onChange={(e) => set('address', e.target.value)} disabled={ro} /></Field>
+    <h3>{t('Group / consolidation', 'المجموعة / التجميع')}</h3>
+    <div className="muted">{t('Set a parent company to make this a subsidiary in a group, for consolidated reporting (Group Reports). "Full" rolls this company fully into its parent\'s consolidated statements; "Equity method" and "Not consolidated" exclude it.',
+                               'حدّد شركة أم لجعل هذه الشركة تابعة في مجموعة، لأغراض التقارير الموحَّدة (تقارير المجموعة). "تجميع كامل" يُدمج هذه الشركة بالكامل في القوائم الموحَّدة للشركة الأم؛ "طريقة حقوق الملكية" و"غير مجمّعة" يستثنيانها.')}</div>
+    <div className="grid form">
+      <Field label={t('Parent company', 'الشركة الأم')}><CompanySelect value={data.parent} onChange={(v) => set('parent', v)} disabled={ro} allowEmpty /></Field>
+      <Field label={t('Ownership %', 'نسبة الملكية %')} hint={t('Required when a parent company is set', 'مطلوبة عند تحديد شركة أم')}><input className="num" value={data.ownership_pct ?? ''} onChange={(e) => set('ownership_pct', e.target.value || null)} disabled={ro} /></Field>
+      <Field label={t('Consolidation method', 'طريقة التجميع')}><select value={data.consolidation_method} onChange={(e) => set('consolidation_method', e.target.value)} disabled={ro}>
+        <option value="full">{t('Full consolidation', 'تجميع كامل')}</option>
+        <option value="equity">{t('Equity method', 'طريقة حقوق الملكية')}</option>
+        <option value="none">{t('Not consolidated', 'غير مجمّعة')}</option>
+      </select></Field>
+    </div>
     {!ro && <div><button className="primary" disabled={busy} onClick={save}>{t('Save', 'حفظ')}</button></div>}
   </div>
 }

@@ -202,12 +202,14 @@ GLOBAL_CATALOG = {
     "presence.view_team": "View the team activity / presence portal",
     "report.intercompany": "View the intercompany reconciliation report across companies",
     "report.consolidated": "View the consolidated / group financial report across companies",
+    "report.consolidated_eliminate": "Run the intercompany elimination entry for a consolidation group",
     "ops.backup.manage": "Trigger an on-demand backup and view backup status",
 }
 
 GLOBAL_CONTROLLER = ["company.create", "company.submit", "company.module.manage",
                       "membership.grant_any_company", "presence.view_team",
-                      "report.intercompany", "report.consolidated", "ops.backup.manage"]
+                      "report.intercompany", "report.consolidated", "report.consolidated_eliminate",
+                      "ops.backup.manage"]
 GLOBAL_ACCOUNTING_MANAGER = ["company.create", "company.submit", "membership.grant_any_company",
                               "presence.view_team", "report.intercompany", "report.consolidated"]
 GLOBAL_CEO = list(GLOBAL_CATALOG)

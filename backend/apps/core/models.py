@@ -150,6 +150,13 @@ class Company(TimeStamped):
     class Meta:
         verbose_name_plural = "companies"
         ordering = ["name"]
+        constraints = [
+            # One system-generated elimination ledger per group (see
+            # apps.ledger.consolidation.elimination_company_for) -- prevents a concurrent
+            # get-or-create race from ever provisioning two for the same root.
+            models.UniqueConstraint(fields=["parent"], condition=models.Q(is_elimination_ledger=True),
+                                    name="one_elimination_ledger_per_parent"),
+        ]
 
     def __str__(self):
         return self.name

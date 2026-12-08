@@ -127,6 +127,42 @@ def eg(db):
     context.reset(token)
 
 
+@pytest.fixture
+def group(db):
+    """A two-company group for apps.ledger.consolidation: `parent` (the root) and `sub`, its
+    80%-owned, FULL-method subsidiary, sharing one base currency. `ic_partner_in_parent` /
+    `ic_partner_in_sub` are a real, mirrored intercompany partner pair (see
+    apps.partners.services.sync_intercompany_mirror) representing each company in the other's
+    books."""
+    from apps.partners.services import sync_intercompany_mirror
+    ensure_currencies()
+    parent = Company.objects.create(name="Group Parent Co", code="grp-parent", base_currency_id="USD")
+    sub = Company.objects.create(name="Group Sub Co", code="grp-sub", base_currency_id="USD")
+    setup(parent, Decimal("0"), YEAR)
+    setup(sub, Decimal("0"), YEAR)
+    sub.parent = parent
+    sub.ownership_pct = Decimal("80")
+    sub.full_clean()
+    sub.save()
+    e = Env()
+    e.parent, e.sub = parent, sub
+    e.A_parent = {a.code: a for a in Account.objects.filter(company=parent)}
+    e.A_sub = {a.code: a for a in Account.objects.filter(company=sub)}
+    e.J_parent = {j.code: j for j in Journal.objects.filter(company=parent)}
+    e.J_sub = {j.code: j for j in Journal.objects.filter(company=sub)}
+    e.cfo_parent = make_user(parent, "grp_parent_cfo", "CFO / Finance Director")
+    e.cfo_sub = make_user(sub, "grp_sub_cfo", "CFO / Finance Director")
+    e.ic_partner_in_parent = Partner.objects.create(company=parent, code="IC-SUB", name="Group Sub Co",
+                                                    is_customer=True, is_vendor=True,
+                                                    is_intercompany=True, linked_company=sub)
+    sync_intercompany_mirror(e.ic_partner_in_parent)
+    e.ic_partner_in_sub = Partner.objects.get(company=sub, is_intercompany=True, linked_company=parent)
+    e.d = lambda m, d: date(YEAR, m, d)
+    token = context.set_context(context.RequestContext(user=e.cfo_parent, company_id=parent.pk, actor_label="test"))
+    yield e
+    context.reset(token)
+
+
 def tb(env):
     from apps.ledger import reports
     return {r["code"]: D(r["closing"]) for r in reports.trial_balance(env.c, date(YEAR, 1, 1), date(YEAR, 12, 31))["rows"]}

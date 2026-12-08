@@ -174,6 +174,23 @@ def run(company, period):
                      (f"{ic_no_mirror} partner(s) have no mirror record in the linked company; " if ic_no_mirror else "") +
                      f"{len(ic_bad)} of {len(ic['rows'])} intercompany partner(s) out of balance with their mirror",
                      len(ic_bad), "/reports?r=intercompany-reconciliation"))
+    # Distinct from the "intercompany" item above (Partner-mirror reconciliation only): this
+    # checks whether apps.ledger.consolidation.run_intercompany_elimination has actually posted
+    # (and not reversed) the group's elimination entry for this period-end. Only shown for a
+    # group's own root company -- a subsidiary's own books aren't affected by the group-level
+    # elimination entry (it posts into the separate elimination-ledger company), so there's
+    # nothing period-specific to check from a subsidiary's own close checklist.
+    if company.parent_id is None and company.subsidiaries.filter(consolidation_method="full").exists():
+        from apps.ledger import consolidation
+        elim = consolidation.elimination_company_for(company)
+        eliminated = elim is not None and JournalEntry.objects.filter(
+            company=elim, source_type=consolidation.SOURCE, date=end,
+            reversal_of__isnull=True, state="posted").exists()
+        out.append(_item("ic_eliminations", "Intercompany balances eliminated for this group",
+                         "ok" if eliminated else "warn",
+                         "Done" if eliminated else
+                         "Run the intercompany elimination for this group before relying on consolidated reports",
+                         None, "/group-reports"))
     summary = {s: sum(1 for i in out if i["status"] == s) for s in ("ok", "warn", "fail")}
     return {"period": {"id": period.pk, "name": period.name, "start": start, "end": end, "state": period.state},
             "items": out, "summary": summary, "ready_to_close": summary["fail"] == 0}

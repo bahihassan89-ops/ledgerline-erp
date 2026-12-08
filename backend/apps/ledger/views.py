@@ -17,7 +17,7 @@ from apps.core.exceptions import BusinessError
 from apps.core.models import Branch
 from apps.iam.access import ErpPermission, GlobalPermission, has_perm, require, require_global, resolve_company
 
-from . import reports, services
+from . import consolidation, reports, services
 from .models import (Account, CitWorksheet, ClosedPeriodPostingRequest, EntryState, FiscalPeriod, FiscalYear,
                      Journal, JournalEntry, JournalLine, PeriodReopenRequest, PeriodState, Tax,
                      TaxRateChangeRequest, YearEndCloseRequest)
@@ -420,21 +420,59 @@ class GlobalReportView(APIView):
     global_perms = {"get": ["report.intercompany", "report.consolidated"]}
 
     def get(self, request, name):
-        from apps.core.models import Company, CompanyState
         q = request.query_params
         today = timezone.localdate()
         as_of = parse_date(q.get("as_of"), today, "as_of")
         if name == "intercompany-reconciliation":
             require_global(request, "report.intercompany")
             return Response(reports.intercompany_reconciliation(as_of))
-        if name == "consolidated":
+        if name in ("consolidated", "consolidated-balance-sheet", "consolidated-income-statement"):
             require_global(request, "report.consolidated")
+            from apps.core.models import Company
+            root_id = q.get("root")
+            if not root_id:
+                raise drf_serializers.ValidationError({"root": "This field is required."})
+            root = get_object_or_404(Company, pk=root_id)
             level = int(q["level"]) if q.get("level", "").isdigit() else None
-            dfrom = parse_date(q.get("date_from"), date(today.year, 1, 1), "date_from")
-            dto = parse_date(q.get("date_to"), today, "date_to")
-            companies = Company.objects.filter(state=CompanyState.ACTIVE)
-            return Response(reports.consolidated_trial_balance(companies, dfrom, dto, max_level=level))
+            companies = consolidation.group_companies(root)
+            elim = consolidation.elimination_company_for(root)
+            eliminated = elim is not None
+            if elim:
+                companies = companies + [elim]
+            if name == "consolidated":
+                dfrom = parse_date(q.get("date_from"), date(today.year, 1, 1), "date_from")
+                dto = parse_date(q.get("date_to"), today, "date_to")
+                out = reports.consolidated_trial_balance(companies, dfrom, dto, max_level=level)
+            elif name == "consolidated-balance-sheet":
+                out = reports.consolidated_balance_sheet(companies, as_of, max_level=level)
+            else:
+                dfrom = parse_date(q.get("date_from"), date(today.year, 1, 1), "date_from")
+                dto = parse_date(q.get("date_to"), today, "date_to")
+                out = reports.consolidated_income_statement(companies, dfrom, dto, max_level=level)
+            out["intercompany_eliminated"] = eliminated
+            return Response(out)
         raise drf_serializers.ValidationError({"report": "Unknown report."})
+
+
+class ConsolidationEliminationView(APIView):
+    """POST /api/consolidation/eliminate/ -- post the group's intercompany elimination entry for a
+    date range (apps.ledger.consolidation.run_intercompany_elimination). Gated by a stricter
+    permission than viewing consolidated reports: posting a group elimination entry is a
+    write/accounting action, not a read."""
+    permission_classes = [GlobalPermission]
+    global_perms = {"post": ["report.consolidated_eliminate"]}
+
+    def post(self, request):
+        from apps.core.models import Company
+        data = request.data
+        root = get_object_or_404(Company, pk=data.get("root"))
+        today = timezone.localdate()
+        dfrom = parse_date(data.get("date_from"), date(today.year, 1, 1), "date_from")
+        dto = parse_date(data.get("date_to"), today, "date_to")
+        entry = consolidation.run_intercompany_elimination(root, dfrom, dto, request.user)
+        if entry is None:
+            return Response({"posted": False, "entry": None})
+        return Response({"posted": True, "entry": {"id": entry.pk, "number": entry.number}})
 
 
 def vat_report(company, dfrom, dto):
