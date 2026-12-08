@@ -6,7 +6,7 @@ export type Company = {
   approval_limit: string | null; permissions: string[]
   roles: { id: number; name: string; level: number; is_business_approver: boolean }[]
 }
-export type Me = { id: number; username: string; email: string; full_name: string; mfa_enabled: boolean; is_superuser: boolean; must_change_password: boolean; trial?: boolean; companies: Company[]; global_permissions: string[] }
+export type Me = { id: number; username: string; email: string; full_name: string; mfa_enabled: boolean; is_superuser: boolean; must_change_password: boolean; notify_email_enabled: boolean; trial?: boolean; companies: Company[]; global_permissions: string[] }
 
 type Ctx = {
   me: Me | null; company: Company | null; loading: boolean

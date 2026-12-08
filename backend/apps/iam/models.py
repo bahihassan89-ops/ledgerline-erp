@@ -47,6 +47,9 @@ class User(AbstractUser):
     locked_until = models.DateTimeField(null=True, blank=True)
     password_changed_at = models.DateTimeField(null=True, blank=True)
     must_change_password = models.BooleanField(default=False)
+    # Per-user opt-out for notify.send()'s email delivery (see apps/core/notify.py::_email) --
+    # defaults to on, matching the "every notification, by default" decision in the backlog.
+    notify_email_enabled = models.BooleanField(default=True)
     global_roles = models.ManyToManyField(GlobalRole, blank=True, related_name="users")
 
     def is_locked(self):

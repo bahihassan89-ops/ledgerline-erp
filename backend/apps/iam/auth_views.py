@@ -303,5 +303,16 @@ class MeView(APIView):
         return Response({"id": u.pk, "username": u.username, "email": u.email,
                          "full_name": u.get_full_name() or u.username, "mfa_enabled": u.mfa_enabled,
                          "is_superuser": u.is_superuser, "must_change_password": u.must_change_password,
+                         "notify_email_enabled": u.notify_email_enabled,
                          "trial": settings.ERP_TRIAL, "companies": companies,
                          "global_permissions": sorted(u.global_permissions())})
+
+    def patch(self, request):
+        """Self-service preferences only -- notify_email_enabled today. Not a general profile
+        editor: name/email/role changes go through the admin-facing UserViewSet."""
+        if "notify_email_enabled" not in request.data:
+            return Response({"error": "no_fields", "detail": "Nothing to update."}, status=400)
+        u = request.user
+        u.notify_email_enabled = bool(request.data["notify_email_enabled"])
+        u.save(update_fields=["notify_email_enabled"])
+        return Response({"notify_email_enabled": u.notify_email_enabled})

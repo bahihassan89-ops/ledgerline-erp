@@ -1,6 +1,7 @@
 """Cross-cutting notification helpers -- create an in-app Notification and, if the recipient
-has registered a browser/phone for push, attempt delivery there too (see push.py). Mirrors the
-audit.record() pattern: other apps import this instead of touching Notification directly."""
+has registered a browser/phone for push, attempt delivery there too (see push.py), and email them
+(see notify_email.py). Mirrors the audit.record() pattern: other apps import this instead of
+touching Notification directly."""
 import logging
 
 from .models import Notification
@@ -15,6 +16,7 @@ def send(user, title, body="", url="", category=Notification.Category.SYSTEM, co
         user=user, company_id=company_id, category=category, title=title[:200], body=body[:500], url=url[:255],
     )
     _push(notif)
+    _email(notif)
     return notif
 
 
@@ -28,3 +30,11 @@ def _push(notif):
         send_push(notif)
     except Exception:
         logger.exception("push delivery failed for notification %s", notif.pk)
+
+
+def _email(notif):
+    from .notify_email import send_notification_email
+    try:
+        send_notification_email(notif)
+    except Exception:
+        logger.exception("notification email failed for notification %s", notif.pk)

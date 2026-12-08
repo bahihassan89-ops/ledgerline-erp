@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { get, post } from '../lib/api'
+import { get, patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useLang } from '../lib/i18n'
 import NotificationBell from './Notifications'
@@ -88,7 +88,11 @@ const NAV: [string, string, Item[]][] = [
 ]
 
 export default function Layout({ children }: { children: ReactNode }) {
-  const { me, company, can, canGlobal, logout, switchCompany } = useAuth()
+  const { me, company, can, canGlobal, logout, switchCompany, reload } = useAuth()
+  const toggleEmailNotifications = async () => {
+    await patch('/auth/me/', { notify_email_enabled: !me?.notify_email_enabled })
+    await reload()
+  }
   const { t, lang, setLang } = useLang()
   const [pwd, setPwd] = useState(false)
   const loc = useLocation()
@@ -153,6 +157,10 @@ export default function Layout({ children }: { children: ReactNode }) {
             <button className="sm" onClick={() => setPwd(true)}>{t('Password', 'كلمة المرور')}</button>
             <button className="sm" onClick={logout}>{t('Sign out', 'تسجيل الخروج')}</button>
           </div>
+          <label className="row" style={{ marginTop: 8, gap: 6, fontSize: 12, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!me?.notify_email_enabled} onChange={toggleEmailNotifications} />
+            {t('Email me notifications', 'إرسال الإشعارات بالبريد الإلكتروني')}
+          </label>
         </div>
       </aside>
       <div className="main">

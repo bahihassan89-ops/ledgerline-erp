@@ -136,8 +136,15 @@ def decide(req, user, approve: bool, comment=""):
     doc = load_document(req)
     preparers = {req.requested_by_id, getattr(doc, "created_by_id", None)}
     if user.pk in preparers:
-        raise BusinessError("Segregation of duties: you cannot approve a document you prepared or submitted.",
-                            "sod_self_approval")
+        # Narrow exception: the platform CEO (is_superuser or holds the global "company.activate"
+        # permission -- same check as User._is_platform_ceo()) may approve their own Company
+        # Settings Change request. Every other document type keeps the unconditional SoD rule --
+        # a company this small may have no second level-5+ person at all, so without this the
+        # CEO's own settings edits (e.g. renaming the company) would be permanently stuck pending.
+        is_ceo = user.is_superuser or user.has_global_perm("company.activate")
+        if not (is_ceo and req.document_type == DocumentType.COMPANY_SETTINGS_CHANGE):
+            raise BusinessError("Segregation of duties: you cannot approve a document you prepared or submitted.",
+                                "sod_self_approval")
     if req.decisions.filter(user=user).exists():
         raise BusinessError("You already approved an earlier step of this request.", "sod_double_approval")
     if approve:

@@ -1,10 +1,11 @@
+from django.db.models import Q
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.core.api import CompanyReadOnlyViewSet, CompanyViewSet
 
 from . import services
-from .models import ApprovalRequest, ApprovalRule
+from .models import ApprovalRequest, ApprovalRule, DocumentType
 from .serializers import ApprovalRequestSerializer, ApprovalRuleSerializer
 
 
@@ -48,8 +49,16 @@ class ApprovalRequestViewSet(CompanyReadOnlyViewSet):
             # pending requests the caller can decide now
             u = self.request.user
             level = u.approval_level_for(self.company.pk)
-            ids = [r.pk for r in qs.filter(state="pending").exclude(requested_by=u)
-                   if r.required_level and r.required_level <= level]
+            pending = qs.filter(state="pending")
+            is_ceo = u.is_superuser or u.has_global_perm("company.activate")
+            if is_ceo:
+                # Mirrors decide()'s narrow self-approval exception: a CEO's own request only
+                # stays visible to decide if it's a Company Settings Change -- every other
+                # document type is still excluded like normal (SoD, decide() would reject it).
+                pending = pending.filter(~Q(requested_by=u) | Q(document_type=DocumentType.COMPANY_SETTINGS_CHANGE))
+            else:
+                pending = pending.exclude(requested_by=u)
+            ids = [r.pk for r in pending if r.required_level and r.required_level <= level]
             qs = qs.filter(pk__in=ids)
         return qs
 
