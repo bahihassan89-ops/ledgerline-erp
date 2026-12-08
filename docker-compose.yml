@@ -126,6 +126,12 @@ services:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-14}
       BACKUP_KEEP_MONTHS: ${BACKUP_KEEP_MONTHS:-60}
+      # Offsite copy to a DigitalOcean Space (deploy/backup/backup.sh's upload()) -- leave
+      # SPACES_BUCKET unset to skip (e.g. local/dev), matching the ERP_EMAIL_BACKEND "skip" pattern.
+      SPACES_BUCKET: ${SPACES_BUCKET:-}
+      SPACES_REGION: ${SPACES_REGION:-}
+      SPACES_ACCESS_KEY: ${SPACES_ACCESS_KEY:-}
+      SPACES_SECRET_KEY: ${SPACES_SECRET_KEY:-}
     volumes:
       - ./backups:/backups           # copy this folder off the server (see docs/OPERATIONS.md)
       - media:/media

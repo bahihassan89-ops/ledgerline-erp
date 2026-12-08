@@ -12,8 +12,11 @@
 # Commercial Law 17/1999, so a disaster that takes out the live database never leaves the
 # business short of the legally required history; see docs/ACCOUNTING_DESIGN.md section 19).
 # Status for the button is written to /control/status.json after every run (manual or scheduled).
-# No cloud destination is wired up yet -- when one is, push it from the end of backup() below;
-# everything above it (encryption, naming, pruning, status) stays the same.
+# Offsite copy: when SPACES_BUCKET is set, each new pair of files is also pushed (one-way, never
+# deleted from here) to a DigitalOcean Space via upload() below -- deliberately not a mirror/sync,
+# so local prune() removing an old local file never removes its offsite copy. A failed upload logs
+# loudly but does not fail the backup: local protection should never be gated on network/Spaces
+# availability.
 set -eu
 set -o pipefail
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE must be set}"
@@ -31,6 +34,18 @@ $BACKUP_PASSPHRASE
 P
 }
 
+upload() {
+  # $1=local file path. One-way push, never a delete -- see the comment above backup() for why.
+  [ -n "${SPACES_BUCKET:-}" ] || return 0
+  if s3cmd --access_key="$SPACES_ACCESS_KEY" --secret_key="$SPACES_SECRET_KEY" \
+           --host="$SPACES_REGION.digitaloceanspaces.com" \
+           --host-bucket="%(bucket)s.$SPACES_REGION.digitaloceanspaces.com" \
+           put "$1" "s3://$SPACES_BUCKET/$(basename "$1")" >/dev/null 2>&1
+  then echo "$(date -u) offsite upload ok: $(basename "$1")"
+  else echo "$(date -u) OFFSITE UPLOAD FAILED: $(basename "$1")" >&2
+  fi
+}
+
 backup() {
   ts=$(date -u +%Y%m%d-%H%M%S)
   tmp="$DEST/.erp-$ts"
@@ -41,6 +56,8 @@ backup() {
   LAST_TS="$ts"
   LAST_SIZE_KB=$(du -ck "$DEST/erp-$ts".* | tail -1 | cut -f1)
   echo "$(date -u) backup erp-$ts done (${LAST_SIZE_KB}K)"
+  upload "$DEST/erp-$ts.sql.gz.gpg"
+  upload "$DEST/erp-$ts.media.tar.gz.gpg"
 }
 
 prune() {
