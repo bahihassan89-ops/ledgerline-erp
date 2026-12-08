@@ -86,6 +86,30 @@ def test_cannot_escalate_privileges(env, api):
     assert r.status_code == 400
 
 
+def test_ordinary_admin_can_create_user_with_empty_global_role_ids(env, api):
+    # Regression: the frontend's "New user" form always includes global_role_ids: [] in its
+    # payload (Admin.tsx initializes it to [] and never strips it out), even for an ordinary
+    # admin who can't see or use the global-roles UI at all. UserSerializer.validate_global_role_
+    # ids used to reject the CEO-only check before ever checking whether the list was empty, so
+    # this payload shape -- which is exactly what every real browser sends, not what a minimal
+    # hand-built test payload sends -- made it impossible for any non-CEO admin to create a user
+    # company-wide. Reproduced live against the production server (see commit history) before
+    # being fixed here; env.cfo holds no global role, matching the production bootstrap admin.
+    r = api(env.cfo).post("/api/users/", {"username": "newuser1", "email": "newuser1@t.local",
+                                          "first_name": "New", "last_name": "User", "password": PWD,
+                                          "role_ids": [], "global_role_ids": []}, format="json")
+    assert r.status_code == 201, r.data
+
+
+def test_non_ceo_still_blocked_from_assigning_a_real_global_role(env, api):
+    from apps.iam.models import GlobalRole
+    gr = GlobalRole.objects.create(name="CEO-test", level=5, permissions=["company.activate"])
+    r = api(env.cfo).post("/api/users/", {"username": "newuser2", "email": "newuser2@t.local",
+                                          "first_name": "New", "last_name": "User", "password": PWD,
+                                          "global_role_ids": [gr.pk]}, format="json")
+    assert r.status_code == 400, r.data
+
+
 def test_login_lockout_and_mfa(env, settings):
     settings.ERP_MFA_REQUIRED_LEVEL = 1  # pin the policy explicitly -- the dev/test default disables it
     cl = APIClient()

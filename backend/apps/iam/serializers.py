@@ -161,6 +161,16 @@ class UserSerializer(serializers.ModelSerializer):
         return [{"id": r.pk, "name": r.name, "level": r.level} for r in obj.global_roles.filter(active=True)]
 
     def validate_global_role_ids(self, ids):
+        if not ids:
+            # An empty list is never an escalation (nothing is being granted), and the frontend
+            # always includes this field -- even "[]" -- on every user create/edit, including for
+            # ordinary (non-CEO) admins who can't even see the global-roles UI (Admin.tsx only
+            # fetches /global-roles/ for someone who can grant them). Without this short-circuit,
+            # the CEO-only check below rejected the field outright for anyone but the CEO/a
+            # superuser, which blocked EVERY ordinary user create/edit company-wide -- found by
+            # reproducing "New user" -> Save as the bootstrapped admin and getting "Only the CEO
+            # can assign global (cross-company) roles" despite not touching any global role.
+            return []
         req = self.context["request"]
         # Only the CEO (the one role bundle holding "company.activate") or a superuser may grant
         # cross-company authority -- GlobalRole assignment is strictly more sensitive than
