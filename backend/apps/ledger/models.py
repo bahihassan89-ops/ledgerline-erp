@@ -500,6 +500,12 @@ class AccountingSettings(models.Model):
     ecl_rate_31_60 = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("10"))
     ecl_rate_61_90 = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("25"))
     ecl_rate_over_90 = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("50"))
+    # Where apps.billing.services.write_off_invoice posts the debit side when a specific
+    # receivable is confirmed uncollectible. The ECL rates above are only an *estimate* shown on
+    # the "ECL aged receivables" report -- nothing posts them to the GL today, so a write-off here
+    # correctly expenses the full amount rather than drawing down an allowance balance that was
+    # never actually booked (see write_off_invoice's docstring).
+    bad_debt_expense_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT, related_name="+")
     # Item #36 -- future-dated document control. "allow" preserves prior behaviour (no check at
     # all, so existing companies/tests are unaffected by default); "warn" lets the post go through
     # but records a non-blocking audit-trail entry a Controller/Auditor can review; "block" refuses

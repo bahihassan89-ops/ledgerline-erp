@@ -219,12 +219,19 @@ class Payment(CompanyScoped):
 
 
 class Allocation(models.Model):
-    """Settles an invoice with a payment or with a credit note. Amount is in invoice currency."""
+    """Settles an invoice with a payment, a credit note, or (see write_off_entry) a bad-debt
+    write-off. Amount is in invoice currency."""
     company = models.ForeignKey("core.Company", on_delete=models.PROTECT, related_name="+")
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="allocations")
     payment = models.ForeignKey(Payment, null=True, blank=True, on_delete=models.PROTECT, related_name="allocations")
     credit_note = models.ForeignKey(Invoice, null=True, blank=True, on_delete=models.PROTECT,
                                     related_name="credit_allocations")
+    # Set instead of payment/credit_note by apps.billing.services.write_off_invoice: the invoice's
+    # open balance is reduced the same way a payment/credit-note allocation does, so aging()'s
+    # independent Allocation-sum check (and every other open-balance computation) picks this up
+    # automatically with no separate "written off" bookkeeping anywhere else.
+    write_off_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
+                                        related_name="+")
     amount = models.DecimalField(**MONEY)
     date = models.DateField()
     fx_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
@@ -236,8 +243,9 @@ class Allocation(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0), name="allocation_positive"),
             models.CheckConstraint(
-                condition=(Q(payment__isnull=False) & Q(credit_note__isnull=True))
-                | (Q(payment__isnull=True) & Q(credit_note__isnull=False)),
+                condition=(Q(payment__isnull=False) & Q(credit_note__isnull=True) & Q(write_off_entry__isnull=True))
+                | (Q(payment__isnull=True) & Q(credit_note__isnull=False) & Q(write_off_entry__isnull=True))
+                | (Q(payment__isnull=True) & Q(credit_note__isnull=True) & Q(write_off_entry__isnull=False)),
                 name="allocation_one_source"),
         ]
 

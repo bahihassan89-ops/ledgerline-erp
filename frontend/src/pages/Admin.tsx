@@ -236,6 +236,7 @@ const DEFAULTS: [string, string, string, (a: any) => boolean][] = [
   ['grni_account', 'Goods received not invoiced', 'بضاعة مستلمة لم ترد فواتيرها', (a) => a.account_type === 'grni'], ['price_variance_account', 'Purchase price variance', 'فرق سعر الشراء', (a) => a.account_class === 'expense'],
   ['inventory_adjustment_account', 'Inventory adjustments', 'تسويات المخزون', (a) => a.account_class === 'expense'], ['fx_gain_account', 'Realised FX gain', 'أرباح صرف عملة محققة', (a) => a.account_class === 'income'],
   ['fx_loss_account', 'Realised FX loss', 'خسائر صرف عملة محققة', (a) => a.account_class === 'expense'], ['retained_earnings_account', 'Retained earnings', 'الأرباح المحتجزة', (a) => a.account_type === 'retained_earnings'],
+  ['bad_debt_expense_account', 'Bad debt expense (invoice write-offs)', 'مصروف الديون المعدومة (كتابة الفواتير كخسارة)', (a) => a.account_class === 'expense'],
 ]
 const JOURNAL_DEFAULTS: [string, string, string][] = [['sales_journal', 'Sales journal', 'دفتر المبيعات'], ['purchase_journal', 'Purchase journal', 'دفتر المشتريات'], ['inventory_journal', 'Inventory journal', 'دفتر المخزون'],
   ['opening_journal', 'Opening balances journal', 'دفتر الأرصدة الافتتاحية'], ['depreciation_journal', 'Depreciation journal', 'دفتر الإهلاك'], ['general_journal', 'General journal', 'دفتر اليومية العامة'], ['closing_journal', 'Closing journal', 'دفتر الإقفال']]

@@ -85,6 +85,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
   const [pay, setPay] = useState(false)
   const [refund, setRefund] = useState(false)
   const [email, setEmail] = useState(false)
+  const [writeOff, setWriteOff] = useState(false)
   const { run, busy } = useAction()
   const pById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products])
   const partners = useOptions<any>('/partners/', { active: true })
@@ -141,6 +142,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
         {kind === 'invoices' && d?.state === 'posted' && d.move_type === 'out_invoice' && can(`${cfg.p}.create`) && <button onClick={() => act('debit-note', t('Debit note draft created', 'تم إنشاء مسودة الإشعار المدين'), { reason: window.prompt(t('Reason for the debit note?', 'سبب الإشعار المدين؟')) || '' })}>{t('Debit note', 'إشعار مدين')}</button>}
         {d && d.state !== 'cancelled' && can(`${cfg.p}.cancel`) && (d.state !== 'posted' || num(d.amount_residual) === num(d.amount_total)) && <button className="danger" onClick={() => { const r = window.prompt(t('Reason for cancelling (audit trail):', 'سبب الإلغاء (للتدقيق):')); if (r) act('cancel', t('Cancelled', 'ملغى'), { reason: r }) }}>{t('Cancel', 'إلغاء')}</button>}
         {d?.state === 'posted' && num(d.amount_residual) > 0 && can('billing.payment.post') && <button onClick={() => setPay(true)}>{isRefund ? t('Issue refund', 'صرف مرتجع') : t('Register payment', 'تسجيل دفعة')}</button>}
+        {kind === 'invoices' && d?.state === 'posted' && d.move_type === 'out_invoice' && num(d.amount_residual) > 0 && can(`${cfg.p}.write_off`) && <button className="danger" onClick={() => setWriteOff(true)}>{t('Write off', 'كتابة كخسارة')}</button>}
         {editable && can(`${cfg.p}.create`) && <button disabled={busy} onClick={save}>{t('Save draft', 'حفظ كمسودة')}</button>}
         {(editable || d?.state === 'approved') && can(`${cfg.p}.post`) && <button className="primary" disabled={busy || !lines.length || lines.some((l) => !l.tax)} onClick={doPost} title={lines.some((l) => !l.tax) ? t('Every line needs a VAT code -- use the zero-rated/exempt code if none applies.', 'كل سطر يحتاج إلى كود ضريبة قيمة مضافة -- استخدم كود الصفر/المعفى إذا لم تنطبق أي ضريبة.') : undefined}>{t('Post', 'ترحيل')}</button>}
       </>}>
@@ -200,6 +202,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
       {d?.id && <Attachments type="billing.invoice" id={d.id} canEdit={can(`${cfg.p}.create`)} />}
       {showEntry && <EntryById id={d.journal_entry} onClose={() => setShowEntry(false)} />}
       {pay && <RegisterPayment base={cfg.base} doc={d} onClose={() => setPay(false)} onDone={(inv: any) => { setPay(false); setD(inv); onChanged() }} />}
+      {writeOff && <WriteOffDialog base={cfg.base} doc={d} onClose={() => setWriteOff(false)} onDone={(inv: any) => { setWriteOff(false); setD(inv); onChanged() }} />}
       {refund && <RefundDialog base={cfg.base} doc={d} label={refundLabel} onClose={() => setRefund(false)} onDone={(r: any) => { setRefund(false); onChanged(); setD(r) }} />}
       {email && <SendInvoiceEmailDialog base={cfg.base} doc={d} onClose={() => setEmail(false)} />}
     </Modal>
@@ -255,6 +258,20 @@ function RefundDialog({ base, doc, label, onClose, onDone }: any) {
       <Field label={t('Goods physically returned to stock?', 'هل تم إرجاع البضاعة فعليًا للمخزون؟')}>
         <label className="row"><input type="checkbox" checked={f.return_to_stock} onChange={(e) => setF({ ...f, return_to_stock: e.target.checked })} /> {t('Create stock moves when posted (leave unchecked for price/allowance only)', 'إنشاء حركات مخزون عند الترحيل (اتركها غير مُفعّلة إذا كان الأمر مجرد خصم سعر)')}</label>
       </Field>
+    </Modal>
+  )
+}
+
+function WriteOffDialog({ base, doc, onClose, onDone }: any) {
+  const { t } = useLang()
+  const [f, setF] = useState({ amount: String(num(doc.amount_residual)), reason: '' })
+  const { run, busy } = useAction()
+  const go = async () => { const r = await run(() => post(`${base}${doc.id}/write-off/`, f), t('Invoice written off as bad debt', 'تمت كتابة الفاتورة كخسارة (دين معدوم)')); if (r) onDone(r.invoice) }
+  return (
+    <Modal title={`${t('Write off', 'كتابة كخسارة')} — ${doc.number}`} onClose={onClose} footer={<><button onClick={onClose}>{t('Cancel', 'إلغاء')}</button><button className="primary" disabled={busy} onClick={go}>{t('Write off', 'كتابة كخسارة')}</button></>}>
+      <div className="alert warn">{t('Posts a bad-debt expense and settles this amount of the invoice. This cannot be undone.', 'يُسجّل مصروف ديون معدومة ويُسوّي هذا المبلغ من الفاتورة. لا يمكن التراجع عن هذا الإجراء.')}</div>
+      <Field label={t(`Amount (${doc.currency})`, `المبلغ (${doc.currency})`)}><input className="num" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+      <Field label={t('Reason', 'السبب')}><textarea rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
     </Modal>
   )
 }

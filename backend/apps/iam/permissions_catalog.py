@@ -65,6 +65,7 @@ CATALOG = {
     "billing.bill.cancel": "Cancel / debit vendor bills",
     "billing.invoice.email": "Email customer invoices and credit notes to the customer",
     "billing.bill.email": "Email vendor bills and debit notes to the vendor",
+    "billing.invoice.write_off": "Write off an uncollectible customer invoice balance as bad debt",
     "billing.payment.view": "View payments",
     "billing.payment.create": "Create draft payments",
     "billing.payment.post": "Post payments and allocations",
@@ -138,7 +139,8 @@ CONTROLLER = SENIOR + [
     "partners.bank_change.verify",
     "core.currency.manage", "approvals.rule.manage", "assets.depreciation.run",
     "assets.lease.run",
-    "assets.asset.dispose", "assets.lease.terminate", "ledger.revaluation.run", "ledger.import.run",
+    "assets.asset.dispose", "assets.lease.terminate", "billing.invoice.write_off",
+    "ledger.revaluation.run", "ledger.import.run",
     "planning.budget.manage",
     "ledger.cit_worksheet.manage",
     # ledger.tax.manage and einvoice.settings.manage are still held here (Controller remains the

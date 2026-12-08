@@ -589,6 +589,7 @@ Amounts: N = net (after discount), V = VAT, W = withholding, T = N + V − W.
 | Bank charges from statement | Bank charges | Bank |
 | Accrual with auto-reverse | Expense (on date) → reversed on reverse date | Accrued expenses |
 | Year-end close | Revenue accounts · Retained earnings (if loss) | Expense accounts · Retained earnings (if profit) |
+| Customer invoice write-off (bad debt) | Bad debt expense | AR |
 | WHT remittance (manual) | WHT payable | Bank |
 | VAT settlement (manual) | Output VAT | Input VAT · Bank (balance) |
 

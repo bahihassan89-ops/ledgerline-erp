@@ -100,6 +100,15 @@ class _InvoiceBase(CompanyViewSet):
         oe = queue_invoice_email(inv, to, cc, subject, message, request.user)
         return Response({"queued": True, "id": oe.pk}, status=202)
 
+    @action(detail=True, methods=["post"], url_path="write-off")
+    def write_off(self, request, pk=None):
+        inv = self.get_object()
+        amount = D(request.data.get("amount") or inv.amount_residual)
+        alloc = services.write_off_invoice(self.company, inv, amount, request.user,
+                                          reason=request.data.get("reason", ""))
+        inv.refresh_from_db()
+        return Response({"allocation": alloc.pk, "invoice": self.get_serializer(inv).data})
+
     @action(detail=True, methods=["post"], url_path="register-payment")
     def register_payment(self, request, pk=None):
         """Create, post and allocate a payment for this document in one step."""
@@ -128,7 +137,7 @@ class CustomerInvoiceViewSet(_InvoiceBase):
              "destroy": "billing.invoice.create", "post": "billing.invoice.post", "cancel": "billing.invoice.cancel",
              "refund": "billing.invoice.cancel", "register_payment": "billing.payment.post",
              "debit_note": "billing.invoice.create", "open_balance": "billing.invoice.view",
-             "email": "billing.invoice.email"}
+             "email": "billing.invoice.email", "write_off": "billing.invoice.write_off"}
 
 
 class VendorBillViewSet(_InvoiceBase):

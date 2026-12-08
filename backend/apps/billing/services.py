@@ -963,6 +963,53 @@ def remove_allocation(alloc, user):
     alloc.delete()
 
 
+@transaction.atomic
+def write_off_invoice(company, inv, amount, user, reason=""):
+    """Confirm `amount` (invoice currency) of a customer invoice's open balance as uncollectible:
+    Dr Bad debt expense (AccountingSettings.bad_debt_expense_account) / Cr the invoice's own
+    receivable control account, then settle the invoice by that amount exactly like a payment or
+    credit-note allocation would (see Allocation.write_off_entry) -- so every other open-balance
+    computation (aging(), the invoice's own amount_residual) reflects it automatically with no
+    separate "written off" bookkeeping anywhere else.
+
+    Posted at the invoice's own exchange rate -- there is no second financial instrument with its
+    own rate here (unlike allocate()'s payment/credit-note case), so no realised-FX leg applies.
+
+    Receivables-only: a vendor bill write-off (debt forgiven *by* a vendor) is a different, rarer
+    transaction not covered by this function."""
+    amount = D(amount)
+    inv = Invoice.objects.select_for_update().get(pk=inv.pk)
+    if inv.company_id != company.pk or inv.state != DocState.POSTED:
+        raise BusinessError("Invoice must be posted and belong to this company.", "invalid_invoice")
+    if not inv.is_customer:
+        raise BusinessError("Only customer invoices/credit notes can be written off.", "not_receivable")
+    if amount <= 0:
+        raise BusinessError("Write-off amount must be positive.", "invalid_amount")
+    if amount > inv.amount_residual:
+        raise BusinessError(f"Amount {amount} exceeds the open balance {inv.amount_residual} of {inv.number}.",
+                            "over_allocation")
+    on_date = timezone.localdate()
+    base_amount = gl.to_base(company, amount, inv.rate)
+    st = gl.settings_for(company)
+    expense = gl.require_account(st.bad_debt_expense_account, "bad debt expense")
+    ctrl = control_account(inv)
+    specs = [gl.LineSpec(account=expense, debit=base_amount, partner=inv.partner,
+                         description=f"Write-off {inv.number}"),
+             gl.LineSpec(account=ctrl, credit=base_amount, partner=inv.partner,
+                        description=f"Write-off {inv.number}")]
+    entry = gl.create_entry(company, gl.journal_for(company, "general_journal", "general"), on_date, specs,
+                            user=user, reference=f"Write-off {inv.number}",
+                            narration=reason or f"Bad debt write-off of {inv.number}", source=("write_off", inv.pk))
+    entry = gl.post_entry(entry, user, allow_control=True)
+    alloc = Allocation.objects.create(company=company, invoice=inv, write_off_entry=entry, amount=amount,
+                                      date=on_date, created_by=user)
+    inv.amount_residual -= amount
+    _set_payment_state(inv)
+    inv.save(update_fields=["amount_residual", "payment_state", "updated_at"])
+    audit.record("write_off", inv, {"amount": amount, "reason": reason, "entry": entry.number})
+    return alloc
+
+
 # --------------------------------------------------------------------------- reports
 
 BUCKETS = [("current", None, 0), ("1_30", 1, 30), ("31_60", 31, 60), ("61_90", 61, 90), ("over_90", 91, None)]

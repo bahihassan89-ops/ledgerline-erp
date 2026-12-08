@@ -364,8 +364,19 @@ class ReportView(APIView):
             return Response(reports.branch_income_statement(company, dfrom, dto, level))
         if name in ("ar-aging", "ap-aging"):
             from apps.billing.services import aging
-            return Response(aging(company, "receivable" if name == "ar-aging" else "payable",
-                                  parse_date(q.get("as_of"), today, "as_of")))
+            as_of = parse_date(q.get("as_of"), today, "as_of")
+            data = aging(company, "receivable" if name == "ar-aging" else "payable", as_of)
+            if name == "ar-aging":
+                # Merge the ECL provision estimate (apps.billing.services.ecl_aged_receivables)
+                # directly onto the aging report, so the FC doesn't have to cross-reference a
+                # separate "ECL Receivables" report to see both the balance and its provision.
+                from apps.billing.services import ecl_aged_receivables
+                ecl = ecl_aged_receivables(company, as_of)
+                provision_by_partner = {r["partner_id"]: r["total_provision"] for r in ecl["rows"]}
+                for row in data["rows"]:
+                    row["ecl_provision"] = provision_by_partner.get(row["partner_id"], "0")
+                data["totals"]["ecl_provision"] = ecl["total_provision"]
+            return Response(data)
         if name == "subledger-reconciliation":
             from apps.billing.services import subledger_reconciliation
             return Response(subledger_reconciliation(company, parse_date(q.get("as_of"), today, "as_of")))

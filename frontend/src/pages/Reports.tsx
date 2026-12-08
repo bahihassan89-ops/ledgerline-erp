@@ -110,12 +110,15 @@ function Report({ r, d, onDrill }: { r: string; d: any; onDrill: (id: number) =>
     const B = lang === 'ar'
       ? { current: 'غير مستحق', '1_30': '1–30', '31_60': '31–60', '61_90': '61–90', over_90: '90+' } as Record<string, string>
       : { current: 'Not due', '1_30': '1–30', '31_60': '31–60', '61_90': '61–90', over_90: '90+' } as Record<string, string>
-    const cols = [{ key: 'code', title: t('Code', 'الرمز') }, { key: 'partner', title: t('Partner', 'الطرف') }, ...d.buckets.map((b: string) => ({ key: b, title: B[b] })), { key: 'total', title: t('Total', 'الإجمالي') }]
+    const ecl = r === 'ar-aging'
+    const cols = [{ key: 'code', title: t('Code', 'الرمز') }, { key: 'partner', title: t('Partner', 'الطرف') }, ...d.buckets.map((b: string) => ({ key: b, title: B[b] })), { key: 'total', title: t('Total', 'الإجمالي') },
+      ...(ecl ? [{ key: 'ecl_provision', title: t('ECL provision', 'مخصص خسائر الائتمان المتوقعة') }] : [])]
     return <>
       <div className="row" style={{ marginBottom: 10 }}><span className="muted">{t(`Days past due date, as of ${fmtDate(d.as_of)}. Unapplied payments reduce the total.`, `الأيام المتأخرة عن تاريخ الاستحقاق، كما في ${fmtDate(d.as_of)}. المدفوعات غير المطبّقة تُخصم من الإجمالي.`)}</span><span style={{ flex: 1 }} /><Export name={r} rows={d.rows} cols={cols} /></div>
-      <table className="data"><thead><tr><th>{t('Partner', 'الطرف')}</th>{d.buckets.map((b: string) => <th key={b} className="num">{B[b]}</th>)}<th className="num">{t('Unapplied', 'غير مطبّق')}</th><th className="num">{t('Total', 'الإجمالي')}</th></tr></thead>
-        <tbody>{d.rows.map((x: any) => <tr key={x.partner_id}><td>{x.code} {x.partner}</td>{d.buckets.map((b: string) => <td key={b} className="num" style={{ color: b !== 'current' && num(x[b]) > 0 ? 'var(--bad)' : undefined }}>{num(x[b]) ? M(x[b]) : '—'}</td>)}<td className="num">{x.unallocated ? `(${M(x.unallocated)})` : '—'}</td><td className="num"><b>{M(x.total)}</b></td></tr>)}</tbody>
-        <tfoot><tr><td>{t('Total', 'الإجمالي')}</td>{d.buckets.map((b: string) => <td key={b} className="num">{M(d.totals[b])}</td>)}<td className="num">{M(d.totals.unallocated)}</td><td className="num">{M(d.totals.total)}</td></tr></tfoot></table>
+      <table className="data"><thead><tr><th>{t('Partner', 'الطرف')}</th>{d.buckets.map((b: string) => <th key={b} className="num">{B[b]}</th>)}<th className="num">{t('Unapplied', 'غير مطبّق')}</th><th className="num">{t('Total', 'الإجمالي')}</th>{ecl && <th className="num">{t('ECL provision', 'مخصص خسائر الائتمان المتوقعة')}</th>}</tr></thead>
+        <tbody>{d.rows.map((x: any) => <tr key={x.partner_id}><td>{x.code} {x.partner}</td>{d.buckets.map((b: string) => <td key={b} className="num" style={{ color: b !== 'current' && num(x[b]) > 0 ? 'var(--bad)' : undefined }}>{num(x[b]) ? M(x[b]) : '—'}</td>)}<td className="num">{x.unallocated ? `(${M(x.unallocated)})` : '—'}</td><td className="num"><b>{M(x.total)}</b></td>{ecl && <td className="num">{num(x.ecl_provision) ? M(x.ecl_provision) : '—'}</td>}</tr>)}</tbody>
+        <tfoot><tr><td>{t('Total', 'الإجمالي')}</td>{d.buckets.map((b: string) => <td key={b} className="num">{M(d.totals[b])}</td>)}<td className="num">{M(d.totals.unallocated)}</td><td className="num">{M(d.totals.total)}</td>{ecl && <td className="num">{M(d.totals.ecl_provision)}</td>}</tr></tfoot></table>
+      {ecl && <p className="muted">{t('ECL provision = each bucket × its rate (Settings → Default accounts). Writing off a specific invoice (Invoices → open an invoice → Write off) posts a separate bad-debt entry and removes it from this report.', 'مخصص خسائر الائتمان المتوقعة = كل فئة × نسبتها (الإعدادات ← الحسابات الافتراضية). كتابة فاتورة محددة كخسارة (الفواتير ← فتح فاتورة ← كتابة كخسارة) يسجل قيد ديون معدومة منفصل ويزيلها من هذا التقرير.')}</p>}
     </>
   }
   if (r === 'cash-flow') {
