@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import exceptions, mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -165,6 +166,24 @@ class TeamActivityViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, view
 
     @action(detail=True, methods=["get"])
     def history(self, request, user_id=None):
-        """The permanent, append-only historical log for one user (see PresenceEvent)."""
-        events = PresenceEvent.objects.filter(user_id=user_id).select_related("company")[:500]
-        return Response(PresenceEventSerializer(events, many=True).data)
+        """The permanent, append-only historical log for one user (see PresenceEvent), annotated
+        with duration_minutes -- how long they stayed on that row's module/section before the
+        next event fired. The span belongs to the row *before* the transition, not to a logout
+        itself (nothing to measure there), and the most recent non-logout row -- if the user is
+        still online -- gets an ongoing duration up to now."""
+        events = list(PresenceEvent.objects.filter(user_id=user_id).select_related("company")[:500])
+        chronological = sorted(events, key=lambda e: e.at)
+        durations = {}
+        for i, ev in enumerate(chronological):
+            if ev.event == "logout":
+                continue
+            if i + 1 < len(chronological):
+                durations[ev.pk] = (chronological[i + 1].at - ev.at).total_seconds() / 60
+            else:
+                pres = UserPresence.objects.filter(user_id=user_id).first()
+                if pres and pres.status() != "offline":
+                    durations[ev.pk] = (timezone.now() - ev.at).total_seconds() / 60
+        data = PresenceEventSerializer(events, many=True).data
+        for row in data:
+            row["duration_minutes"] = round(durations[row["id"]], 1) if row["id"] in durations else None
+        return Response(data)

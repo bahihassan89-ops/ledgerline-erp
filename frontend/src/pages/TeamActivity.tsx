@@ -74,14 +74,15 @@ export default function TeamActivity() {
         { key: 'section', title: t('Section', 'القسم'), render: (r) => r.section || '—' },
         { key: 'status', title: t('Status', 'الحالة'), render: (r) => <StatusDot status={r.status} /> },
         { key: 'active_today_minutes', title: t('Active today', 'نشط اليوم'), render: (r) => fmtMinutes(r.active_today_minutes) },
+        { key: 'time_on_page_minutes', title: t('Time on page', 'الوقت في الصفحة'), render: (r) => r.time_on_page_minutes == null ? '—' : fmtMinutes(r.time_on_page_minutes) },
         { key: 'last_heartbeat', title: t('Last seen', 'آخر ظهور'), render: (r) => r.last_heartbeat ? new Date(r.last_heartbeat).toLocaleString() : '—' },
-      ]} foot={<tr><td colSpan={7}><button className="sm" onClick={() => reload()}>{t('Refresh', 'تحديث')}</button></td></tr>} /></div>
+      ]} foot={<tr><td colSpan={8}><button className="sm" onClick={() => reload()}>{t('Refresh', 'تحديث')}</button></td></tr>} /></div>
 
       {hist && <Modal wide title={`${hist.user.full_name} — ${t('history', 'السجل')}`} onClose={() => setHist(null)}>
         {!hist.events ? <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div> : !hist.events.length ? <div className="empty">{t('No recorded events yet.', 'لا توجد أحداث مسجّلة بعد.')}</div> : (
           <div className="table-wrap">
             <table className="data">
-              <thead><tr><th>{t('When', 'الوقت')}</th><th>{t('Event', 'الحدث')}</th><th>{t('Company', 'الشركة')}</th><th>{t('Module', 'الوحدة')}</th><th>{t('Section', 'القسم')}</th></tr></thead>
+              <thead><tr><th>{t('When', 'الوقت')}</th><th>{t('Event', 'الحدث')}</th><th>{t('Company', 'الشركة')}</th><th>{t('Module', 'الوحدة')}</th><th>{t('Section', 'القسم')}</th><th>{t('Duration', 'المدة')}</th></tr></thead>
               <tbody>{hist.events.map((e) => (
                 <tr key={e.id}>
                   <td>{new Date(e.at).toLocaleString()}</td>
@@ -89,6 +90,7 @@ export default function TeamActivity() {
                   <td>{e.company_name || '—'}</td>
                   <td>{e.module_code ? label(e.module_code) : '—'}</td>
                   <td>{e.section || '—'}</td>
+                  <td>{e.duration_minutes == null ? '—' : fmtMinutes(e.duration_minutes)}</td>
                 </tr>
               ))}</tbody>
             </table>

@@ -1,4 +1,5 @@
 from django.contrib.auth import password_validation
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.core.serializers_base import CompanyScopedSerializer
@@ -100,11 +101,12 @@ class UserPresenceSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source="company.name", read_only=True, default="")
     status = serializers.SerializerMethodField()
     active_today_minutes = serializers.SerializerMethodField()
+    time_on_page_minutes = serializers.SerializerMethodField()
 
     class Meta:
         model = UserPresence
         fields = ["user", "username", "full_name", "company", "company_name", "module_code", "section",
-                  "status", "last_heartbeat", "active_today_minutes"]
+                  "status", "last_heartbeat", "active_today_minutes", "time_on_page_minutes"]
 
     def get_full_name(self, obj):
         return obj.user.get_full_name() or obj.user.username
@@ -114,6 +116,16 @@ class UserPresenceSerializer(serializers.ModelSerializer):
 
     def get_active_today_minutes(self, obj):
         return str(today_minutes(obj.user, obj.company))
+
+    def get_time_on_page_minutes(self, obj):
+        """How long they've been on their *current* module/section -- the timestamp of the most
+        recent login/switch event that put them there (a bare heartbeat checkpoint doesn't move
+        this, since it fires on no change; see presence.heartbeat())."""
+        if obj.status() == "offline":
+            return None
+        started = (PresenceEvent.objects.filter(user=obj.user, event__in=["login", "switch"])
+                  .order_by("-at").values_list("at", flat=True).first())
+        return round((timezone.now() - started).total_seconds() / 60, 1) if started else None
 
 
 class DailyActivitySummarySerializer(serializers.ModelSerializer):
