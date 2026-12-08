@@ -328,3 +328,105 @@ def test_lease_api_view_vs_manage_vs_run_permissions(eg):
     assert lease.state == LeaseState.RUNNING
     r4 = sc.delete(f"/api/leases/{lease_id}/")
     assert r4.status_code == 422  # BusinessError("not_draft")
+
+
+# ------------------------------------------------------------------ terminate_lease
+
+
+def test_terminate_lease_rejects_non_running_state(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    with pytest.raises(BusinessError, match="running lease") as ei:
+        fa.terminate_lease(lease, eg.d(2, 28), eg.cfo)
+    assert ei.value.code == "invalid_state"
+
+
+def test_terminate_lease_derecognizes_and_posts_gain_or_loss(eg):
+    """Early termination clears the ROU asset and the lease liability at their resulting balances
+    and plugs the difference -- posted on the general journal like confirm_lease's own
+    commencement entry, not the depreciation/payment journals run_lease_amortization uses."""
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    cat = LeaseCategory.objects.get(company=eg.c, name="Leases")
+    first_date = lease.schedule_lines.order_by("date").first().date
+    fa.run_lease_amortization(eg.c, first_date, eg.cfo)  # one period posted before terminating
+
+    term_date = lease.schedule_lines.order_by("date").values_list("date", flat=True)[2]  # a later, still-unposted period
+    # terminate_lease catches up amortization through term_date before derecognizing, so the
+    # pre-derecognition balances reflect every period up to and including term_date, not just the
+    # one period already posted above -- compute them straight from the (already-fixed) schedule
+    # amounts rather than from the posted-only properties, which would still read as of right now.
+    up_to_term = lease.schedule_lines.filter(date__lte=term_date)
+    pre_rou_nbv = lease.rou_asset_cost - sum((l.rou_amortization_amount for l in up_to_term), D(0))
+    pre_liability = lease.liability_opening - sum((l.principal_amount for l in up_to_term), D(0))
+    unposted_before = lease.schedule_lines.filter(date__gt=term_date).count()
+    assert unposted_before > 0  # there's a tail left to delete
+
+    terminated = fa.terminate_lease(lease, term_date, eg.cfo)
+    assert terminated.state == LeaseState.TERMINATED
+    assert terminated.termination_date == term_date
+    assert terminated.rou_net_book_value == D(0)  # fully derecognized by the entry below
+    assert terminated.liability_outstanding == D(0)
+    assert terminated.schedule_lines.filter(date__gt=term_date).count() == 0  # unposted tail deleted
+
+    entry = JournalEntry.objects.get(company=eg.c, source_type="lease_termination", source_id=lease.pk)
+    assert entry.state == "posted"
+    lines = {l.account_id: l for l in entry.lines.all()}
+    assert lines[cat.rou_asset_account_id].credit == lease.rou_asset_cost
+    assert lines[cat.lease_liability_account_id].partner_id == eg.vendor.pk
+    assert sum(l.debit for l in entry.lines.all()) == sum(l.credit for l in entry.lines.all())
+
+    result = pre_liability - pre_rou_nbv  # +gain, -loss; no penalty in this test
+    st = gl.settings_for(eg.c)
+    if result > 0:
+        assert lines[st.asset_disposal_gain_account_id].credit == result
+    elif result < 0:
+        assert lines[st.asset_disposal_loss_account_id].debit == -result
+    assert AuditLog.objects.filter(company=eg.c, action="terminate_lease").exists()
+
+
+def test_terminate_lease_penalty_posts_bank_leg_and_shifts_result(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    term_date = lease.schedule_lines.order_by("date").values_list("date", flat=True)[2]
+    bank = eg.A["110110"]
+
+    terminated = fa.terminate_lease(lease, term_date, eg.cfo, penalty=D(500), penalty_account=bank,
+                                    reason="Early exit")
+    entry = JournalEntry.objects.get(company=eg.c, source_type="lease_termination", source_id=terminated.pk)
+    lines = {l.account_id: l for l in entry.lines.all()}
+    assert lines[bank.pk].credit == D(500)
+    assert sum(l.debit for l in entry.lines.all()) == sum(l.credit for l in entry.lines.all())
+    assert terminated.termination_penalty == D(500)
+
+
+def test_terminate_lease_penalty_requires_bank_or_cash_account(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    term_date = lease.schedule_lines.order_by("date").values_list("date", flat=True)[2]
+    with pytest.raises(BusinessError, match="bank or cash") as ei:
+        fa.terminate_lease(lease, term_date, eg.cfo, penalty=D(500), penalty_account=None)
+    assert ei.value.code == "invalid_account"
+
+
+def test_terminate_lease_api_permission(eg):
+    senior = make_user(eg.c, "eg_lease_term_senior", "Senior Accountant")
+    controller = make_user(eg.c, "eg_lease_term_ctrl", "Financial Controller")
+    cat = LeaseCategory.objects.get(company=eg.c, name="Leases")
+    sc, cc = client(eg, senior), client(eg, controller)
+
+    payload = {"code": "TL1", "name": "Terminable lease", "lessor": eg.vendor.pk, "category": cat.pk,
+              "commencement_date": str(eg.d(1, 1)), "lease_term_months": 24, "payment_amount": "1000",
+              "payment_frequency_months": 1, "discount_rate_annual_pct": "12", "initial_direct_costs": "0",
+              "payment_journal": eg.J["BNK"].pk}
+    r = sc.post("/api/leases/", payload, format="json")
+    assert r.status_code == 201, r.content
+    lease_id = r.data["id"]
+    assert sc.post(f"/api/leases/{lease_id}/confirm/").status_code == 200
+
+    term_date = str(Lease.objects.get(pk=lease_id).schedule_lines.order_by("date")
+                    .values_list("date", flat=True)[2])
+    # manage (senior) lacks assets.lease.terminate; controller has it
+    assert sc.post(f"/api/leases/{lease_id}/terminate/", {"date": term_date}, format="json").status_code == 403
+    r2 = cc.post(f"/api/leases/{lease_id}/terminate/", {"date": term_date}, format="json")
+    assert r2.status_code == 200, r2.content
+    assert r2.data["state"] == "terminated"

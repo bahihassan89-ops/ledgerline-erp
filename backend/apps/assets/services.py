@@ -652,6 +652,68 @@ def run_lease_amortization(company, up_to, user):
     return {"rou_entries": rou_entries, "liability_entries": liability_entries}
 
 
+@transaction.atomic
+def terminate_lease(lease, on_date, user, penalty=ZERO, penalty_account=None, reason=""):
+    """Early termination: catch up amortization to `on_date` first (same precedent as dispose()
+    catching up depreciation before computing NBV), then derecognize the ROU asset and lease
+    liability at the resulting balances and plug the difference as a gain/loss -- the liability
+    side plays the role `proceeds` does in dispose(): extinguishing more liability than the ROU
+    asset you write off is a gain, the reverse a loss. An optional cash penalty paid to the lessor
+    (or received, if negative) further reduces/increases that result.
+
+    Modifications -- a rate/term change on a lease that keeps running -- are a different, harder
+    problem (liability/ROU remeasurement) and stay out of scope; see Lease's docstring."""
+    lease = Lease.objects.select_for_update().select_related("category", "lessor", "company").get(pk=lease.pk)
+    if lease.state != LeaseState.RUNNING:
+        raise BusinessError("Only a running lease can be terminated.", "invalid_state")
+    company = lease.company
+    penalty = D(penalty)
+    if penalty and (penalty_account is None or penalty_account.reconcilable or penalty_account.is_group):
+        raise BusinessError("Choose a bank or cash account for the termination penalty.", "invalid_account")
+    run_lease_amortization(company, on_date, user)
+    lease.refresh_from_db()
+    # Any period still due after `on_date` never happens -- same "delete the unposted tail"
+    # invariant dispose() applies to an asset's remaining depreciation lines.
+    lease.schedule_lines.filter(Q(posted_rou=False) | Q(posted_liability=False)).delete()
+    cat = lease.category
+    rou_nbv = lease.rou_net_book_value
+    liability_outstanding = lease.liability_outstanding
+    result = liability_outstanding - rou_nbv - penalty  # +gain, -loss
+    st = gl.settings_for(company)
+    specs = [gl.LineSpec(account=cat.rou_asset_account, credit=lease.rou_asset_cost,
+                         description=f"Termination {lease.code}"[:255])]
+    accumulated = lease.posted_rou_amortization
+    if accumulated:
+        specs.append(gl.LineSpec(account=cat.accumulated_amortization_account, debit=accumulated,
+                                 description=f"Termination {lease.code} — accumulated amortization"[:255]))
+    if liability_outstanding:
+        specs.append(gl.LineSpec(account=cat.lease_liability_account, debit=liability_outstanding,
+                                 partner=lease.lessor, description=f"Termination {lease.code}"[:255]))
+    if penalty:
+        specs.append(gl.LineSpec(account=penalty_account, credit=penalty,
+                                 description=f"Termination penalty {lease.code}"[:255]))
+    if result > 0:
+        specs.append(gl.LineSpec(account=gl.require_account(st.asset_disposal_gain_account,
+                                                             "gain on lease termination"),
+                                 credit=result, description=f"Gain on termination {lease.code}"[:255]))
+    elif result < 0:
+        specs.append(gl.LineSpec(account=gl.require_account(st.asset_disposal_loss_account,
+                                                             "loss on lease termination"),
+                                 debit=-result, description=f"Loss on termination {lease.code}"[:255]))
+    entry = gl.create_entry(company, gl.journal_for(company, "general_journal", "general"), on_date, specs,
+                            user=user, reference=f"LEASE-TERM {lease.code}",
+                            narration=reason or f"Early termination of lease {lease.code} — {lease.name}",
+                            source=("lease_termination", lease.pk))
+    entry = gl.post_entry(entry, user, allow_control=True)
+    lease.state = LeaseState.TERMINATED
+    lease.termination_date, lease.termination_penalty, lease.termination_entry = on_date, penalty, entry
+    lease.save(update_fields=["state", "termination_date", "termination_penalty", "termination_entry",
+                              "updated_at"])
+    audit.record("terminate_lease", lease, {"rou_nbv": str(rou_nbv), "liability_outstanding":
+                 str(liability_outstanding), "penalty": str(penalty), "result": str(result), "entry": entry.number})
+    return lease
+
+
 def lease_register(company, as_of):
     """Reporting analogue of register(): ROU net book value, outstanding liability, and the
     liability's current portion (principal due within 12 months of `as_of`) -- this is where the

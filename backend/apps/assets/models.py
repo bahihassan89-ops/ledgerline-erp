@@ -169,10 +169,13 @@ class Lease(CompanyScoped):
     FC's own review comment that this traces back to -- grounded here in IFRS 16 / EAS 8 style
     mechanics). Scope for this pass, deliberately narrower than the full standard: lessee-only,
     ordinary annuity in arrears, a single flat discount rate per lease (periodic_rate =
-    annual_rate * payment_frequency_months / 12, not compounded), no modifications and no
-    early-termination gain/loss (TERMINATED exists as a state for record-keeping only). A lease of
-    12 months or less is out of scope entirely -- see services.confirm_lease's short_term_lease
-    guard -- and should keep being expensed as ordinary rent through a normal vendor bill."""
+    annual_rate * payment_frequency_months / 12, not compounded). Early termination is handled
+    (services.terminate_lease: derecognize ROU asset and liability, plug the gain/loss, optional
+    cash penalty) but modifications -- a rate/term change on a lease that keeps running -- are not;
+    that needs a remeasurement of the liability and ROU asset this pass doesn't build, so a
+    modified lease should be terminated and re-entered as a new one instead. A lease of 12 months
+    or less is out of scope entirely -- see services.confirm_lease's short_term_lease guard -- and
+    should keep being expensed as ordinary rent through a normal vendor bill."""
     code = models.CharField(max_length=40)
     name = models.CharField(max_length=200)
     name_ar = models.CharField(max_length=200, blank=True)
@@ -192,6 +195,10 @@ class Lease(CompanyScoped):
     rou_asset_cost = models.DecimalField(**MONEY)
     liability_opening = models.DecimalField(**MONEY)
     state = models.CharField(max_length=20, choices=LeaseState.choices, default=LeaseState.DRAFT, db_index=True)
+    termination_date = models.DateField(null=True, blank=True)
+    termination_penalty = models.DecimalField(**MONEY)
+    termination_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
+                                          related_name="+")
     notes = models.TextField(blank=True)
 
     class Meta:
@@ -218,10 +225,17 @@ class Lease(CompanyScoped):
 
     @property
     def rou_net_book_value(self):
+        # A terminated lease is fully derecognized by its one-off termination entry regardless of
+        # how much of the schedule was actually posted beforehand (see services.terminate_lease) --
+        # the posted-lines sum below would otherwise keep reporting the pre-termination NBV forever.
+        if self.state == LeaseState.TERMINATED:
+            return Decimal("0")
         return self.rou_asset_cost - self.posted_rou_amortization
 
     @property
     def liability_outstanding(self):
+        if self.state == LeaseState.TERMINATED:
+            return Decimal("0")
         return self.liability_opening - self.posted_principal
 
 

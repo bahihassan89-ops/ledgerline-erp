@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { CostCenterSelect, PartnerSelect, SimpleSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, PartnerSelect, SimpleSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, Tabs, useAction } from '../components/ui'
 import { patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { fmtDate, label, money, today } from '../lib/format'
+import { fmtDate, label, money, num, today } from '../lib/format'
 import { useFetch } from '../lib/hooks'
 import { useLang } from '../lib/i18n'
 
@@ -66,6 +66,7 @@ function LeaseForm({ initial, onClose, onSaved }: any) {
     commencement_date: today(), lease_term_months: '24', payment_amount: '', payment_frequency_months: '1',
     discount_rate_annual_pct: '', initial_direct_costs: '0', payment_journal: null, notes: '', state: 'draft', ...initial })
   const sched = useFetch<any[]>(f.id && f.state !== 'draft' ? `/leases/${f.id}/schedule/` : null)
+  const [term, setTerm] = useState(false)
   const { run, busy } = useAction()
   const set = (k: string, v: any) => setF({ ...f, [k]: v })
   const draft = f.state === 'draft'
@@ -85,7 +86,8 @@ function LeaseForm({ initial, onClose, onSaved }: any) {
   }
   return (
     <Modal wide title={f.id ? `${f.code} ${f.name}` : t('New lease', 'عقد إيجار جديد')} onClose={onClose}
-      footer={<>{can('assets.lease.manage') && <button disabled={busy} onClick={async () => { if (await save()) onSaved() }}>{t('Save', 'حفظ')}</button>}
+      footer={<>{f.state === 'running' && can('assets.lease.terminate') && <button className="danger" onClick={() => setTerm(true)}>{t('Terminate', 'إنهاء العقد')}</button>}<span style={{ flex: 1 }} />
+        {can('assets.lease.manage') && <button disabled={busy} onClick={async () => { if (await save()) onSaved() }}>{t('Save', 'حفظ')}</button>}
         {draft && can('assets.lease.manage') && <button className="primary" disabled={busy || shortTerm || !f.lessor || !f.category || !f.payment_amount || !f.discount_rate_annual_pct || !f.payment_journal} onClick={confirm}>{t('Confirm (commence lease)', 'تأكيد (بدء العقد)')}</button>}</>}>
       {shortTerm && <div className="alert warn">{t('Leases of 12 months or less are out of scope for right-of-use accounting — post this as an ordinary rent bill instead.',
                                                      'عقود الإيجار لمدة 12 شهرًا أو أقل خارج نطاق معالجة حق الاستخدام — رحّل هذا كإيجار عادي.')}</div>}
@@ -126,6 +128,27 @@ function LeaseForm({ initial, onClose, onSaved }: any) {
             </> }]} />
         </div>
       </div>}
+      {term && <TerminateDialog lease={f} onClose={() => setTerm(false)} onDone={() => { setTerm(false); onSaved() }} />}
+    </Modal>
+  )
+}
+
+function TerminateDialog({ lease, onClose, onDone }: any) {
+  const { t } = useLang()
+  const [f, setF] = useState<any>({ date: today(), penalty: '0', penalty_account: null, reason: '' })
+  const { run, busy } = useAction()
+  const terminateNow = async () => {
+    if (await run(() => post(`/leases/${lease.id}/terminate/`, f), t('Lease terminated', 'تم إنهاء العقد'))) onDone()
+  }
+  return (
+    <Modal title={t(`Terminate ${lease.code}`, `إنهاء ${lease.code}`)} onClose={onClose}
+      footer={<button className="primary danger" disabled={busy} onClick={terminateNow}>{t('Post termination', 'ترحيل الإنهاء')}</button>}>
+      <div className="alert info">{t('Amortization is posted up to the termination date first. Gain or loss = liability outstanding − ROU net book value − penalty.',
+                                      'يُرحَّل الاستهلاك حتى تاريخ الإنهاء أولًا. الربح أو الخسارة = الالتزام المستحق − صافي قيمة حق الاستخدام − الغرامة.')}</div>
+      <Field label={t('Termination date', 'تاريخ الإنهاء')}><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+      <Field label={t('Penalty paid to lessor (0 = none)', 'الغرامة المدفوعة للمؤجّر (0 = لا يوجد)')}><input className="num" value={f.penalty} onChange={(e) => setF({ ...f, penalty: e.target.value })} /></Field>
+      {num(f.penalty) > 0 && <Field label={t('Penalty paid from', 'الغرامة مدفوعة من')}><AccountSelect value={f.penalty_account} onChange={(v) => setF({ ...f, penalty_account: v })} filter={(a: any) => ['bank', 'cash', 'current_asset'].includes(a.account_type)} /></Field>}
+      <Field label={t('Reason', 'السبب')}><input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
     </Modal>
   )
 }

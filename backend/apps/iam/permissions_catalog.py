@@ -81,6 +81,7 @@ CATALOG = {
     "assets.lease.view": "View the lease register",
     "assets.lease.manage": "Register and confirm leases",
     "assets.lease.run": "Post lease amortization",
+    "assets.lease.terminate": "Terminate a lease early",
     # E-invoicing (ETA)
     "einvoice.document.view": "View e-invoice submissions",
     "einvoice.document.submit": "Submit, refresh and resubmit e-invoices",
@@ -137,7 +138,8 @@ CONTROLLER = SENIOR + [
     "partners.bank_change.verify",
     "core.currency.manage", "approvals.rule.manage", "assets.depreciation.run",
     "assets.lease.run",
-    "assets.asset.dispose", "ledger.revaluation.run", "ledger.import.run", "planning.budget.manage",
+    "assets.asset.dispose", "assets.lease.terminate", "ledger.revaluation.run", "ledger.import.run",
+    "planning.budget.manage",
     "ledger.cit_worksheet.manage",
     # ledger.tax.manage and einvoice.settings.manage are still held here (Controller remains the
     # day-to-day owner of tax codes / ETA config), but a *rate*/setting *change* additionally goes

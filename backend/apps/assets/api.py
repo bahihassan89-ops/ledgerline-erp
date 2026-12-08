@@ -277,8 +277,9 @@ class LeaseSerializer(CompanyScopedSerializer):
                   "cost_center", "commencement_date", "lease_term_months", "payment_amount",
                   "payment_frequency_months", "discount_rate_annual_pct", "initial_direct_costs", "payment_journal",
                   "rou_asset_cost", "liability_opening", "rou_net_book_value", "liability_outstanding", "state",
-                  "notes"]
-        read_only_fields = ["rou_asset_cost", "liability_opening", "state"]
+                  "termination_date", "termination_penalty", "notes"]
+        read_only_fields = ["rou_asset_cost", "liability_opening", "state", "termination_date",
+                            "termination_penalty"]
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -309,7 +310,8 @@ class LeaseViewSet(CompanyViewSet):
     serializer_class = LeaseSerializer
     perms = {"list": "assets.lease.view", "schedule": "assets.lease.view", "register": "assets.lease.view",
              "create": "assets.lease.manage", "update": "assets.lease.manage", "destroy": "assets.lease.manage",
-             "confirm": "assets.lease.manage", "run_amortization": "assets.lease.run"}
+             "confirm": "assets.lease.manage", "run_amortization": "assets.lease.run",
+             "terminate": "assets.lease.terminate"}
     filterset_fields = ["state", "category"]
     search_fields = ["code", "name"]
 
@@ -333,6 +335,16 @@ class LeaseViewSet(CompanyViewSet):
             self.company, parse_date(request.data.get("up_to"), timezone.localdate()), request.user)
         return Response({"rou_entries": [e.number for e in result["rou_entries"]],
                          "liability_entries": [e.number for e in result["liability_entries"]]})
+
+    @action(detail=True, methods=["post"])
+    def terminate(self, request, pk=None):
+        acc = None
+        if request.data.get("penalty_account"):
+            acc = get_object_or_404(Account, pk=request.data["penalty_account"], company=self.company)
+        lease = services.terminate_lease(
+            self.get_object(), parse_date(request.data.get("date"), timezone.localdate()), request.user,
+            request.data.get("penalty") or 0, acc, request.data.get("reason", ""))
+        return Response(self.get_serializer(lease).data)
 
     @action(detail=False)
     def register(self, request):

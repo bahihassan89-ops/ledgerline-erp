@@ -584,6 +584,8 @@ Amounts: N = net (after discount), V = VAT, W = withholding, T = N + V − W.
 | Lease: commencement (initial recognition) | Right-of-use asset | Lease liability · Bank (initial direct costs) |
 | Lease: right-of-use amortization (monthly) | ROU amortization expense | Accumulated amortization — ROU assets |
 | Lease: payment / liability unwind (monthly) | Interest expense · Lease liability (principal) | Bank |
+| Lease: early termination (gain) | Accumulated amortization — ROU assets · Lease liability | Right-of-use asset · Gain on disposal |
+| Lease: early termination (loss) | Accumulated amortization — ROU assets · Lease liability · Loss on disposal | Right-of-use asset |
 | Bank charges from statement | Bank charges | Bank |
 | Accrual with auto-reverse | Expense (on date) → reversed on reverse date | Accrued expenses |
 | Year-end close | Revenue accounts · Retained earnings (if loss) | Expense accounts · Retained earnings (if profit) |
