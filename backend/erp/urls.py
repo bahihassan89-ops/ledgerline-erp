@@ -26,7 +26,8 @@ from apps.ledger.views import (AccountingSettingsView, AccountViewSet, CitWorksh
 from apps.partners.views import PartnerBankChangeRequestViewSet, PartnerViewSet, PaymentTermViewSet
 from apps.purchasing.views import PurchaseOrderViewSet
 from apps.sales.views import SalesOrderViewSet
-from apps.assets.api import AssetCategoryViewSet, AssetUnderConstructionViewSet, AssetViewSet
+from apps.assets.api import AssetCategoryViewSet, AssetUnderConstructionViewSet, AssetViewSet, \
+    LeaseCategoryViewSet, LeaseViewSet
 from apps.banking.api import BankStatementViewSet
 from apps.core.attachments import AttachmentViewSet
 from apps.einvoice.api import EtaDocumentViewSet, EtaSettingsChangeRequestViewSet, EtaSettingsView
@@ -82,6 +83,8 @@ r.register("webhook-deliveries", WebhookDeliveryViewSet)
 r.register("asset-categories", AssetCategoryViewSet)
 r.register("assets", AssetViewSet)
 r.register("assets-under-construction", AssetUnderConstructionViewSet)
+r.register("lease-categories", LeaseCategoryViewSet)
+r.register("leases", LeaseViewSet)
 r.register("bank-statements", BankStatementViewSet)
 r.register("attachments", AttachmentViewSet, basename="attachment")
 r.register("eta-documents", EtaDocumentViewSet)

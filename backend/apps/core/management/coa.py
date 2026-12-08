@@ -83,6 +83,11 @@ CHART = [
                 ("120401", "Investment in Subsidiaries", "استثمارات في شركات تابعة", "non_current_asset", IC),
                 ("120402", "Investment in Associates", "استثمارات في شركات زميلة", "non_current_asset", IC),
             ]),
+            ("1205", "Right-of-Use Assets", "حق استخدام الأصول المستأجرة", "group", [
+                ("120501", "Right-of-Use Assets", "حق استخدام الأصول المستأجرة", "non_current_asset"),
+                ("120502", "Accumulated Amortisation — Right-of-Use Assets",
+                 "مجمع استهلاك حق استخدام الأصول المستأجرة", "accumulated_depreciation"),
+            ]),
         ]),
     ]),
     ("2", "Liabilities", "الالتزامات", "group", "liability", [
@@ -123,6 +128,7 @@ CHART = [
                 ("220101", "Long-Term Loans", "قروض طويلة الأجل", "non_current_liability"),
                 ("220102", "End-of-Service Benefits Provision", "مخصص مكافأة نهاية الخدمة", "non_current_liability"),
                 ("220103", "Deferred Tax Liability", "التزامات ضريبية مؤجلة", "non_current_liability"),
+                ("220104", "Lease Liabilities", "التزامات عقود الإيجار", "non_current_liability"),
             ]),
         ]),
     ]),
@@ -223,6 +229,8 @@ CHART = [
             ("5205", "Depreciation and Amortisation", "الإهلاكات والاستهلاكات", "group", [
                 ("520501", "Depreciation Expense", "مصروف الإهلاك", "depreciation"),
                 ("520502", "Amortisation Expense", "مصروف استهلاك الأصول غير الملموسة", "depreciation"),
+                ("520503", "Amortisation Expense — Right-of-Use Assets",
+                 "مصروف استهلاك حق استخدام الأصول المستأجرة", "depreciation"),
             ]),
         ]),
         ("53", "Other Expenses", "مصروفات أخرى", "group", [
@@ -234,6 +242,7 @@ CHART = [
                 ("530105", "Unrealised Foreign Exchange Loss", "خسائر فروق عملة غير محققة (إعادة تقييم)",
                  "other_expense"),
                 ("530106", "Intercompany Interest Expense", "فوائد مدينة لشركات المجموعة", "other_expense", IC),
+                ("530107", "Interest Expense — Leases", "فوائد مدينة على عقود الإيجار", "other_expense"),
             ]),
         ]),
     ]),

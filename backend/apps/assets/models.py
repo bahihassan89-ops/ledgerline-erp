@@ -132,6 +132,123 @@ class DepreciationLine(models.Model):
         unique_together = [("asset", "date")]
 
 
+@audited
+class LeaseCategory(CompanyScoped):
+    """Lessee-side right-of-use accounting. Unlike AssetCategory there's no method/useful-life
+    choice here -- ROU amortization is always straight line over the lease term and the liability
+    always unwinds on an effective-interest basis (see services.compute_lease_schedule); only the
+    GL accounts vary by category."""
+    name = models.CharField(max_length=120)
+    name_ar = models.CharField(max_length=120, blank=True)
+    rou_asset_account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT, related_name="+")
+    accumulated_amortization_account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT,
+                                                          related_name="+")
+    lease_liability_account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT, related_name="+")
+    interest_expense_account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT, related_name="+")
+    amortization_expense_account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        unique_together = [("company", "name")]
+        verbose_name_plural = "lease categories"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class LeaseState(models.TextChoices):
+    DRAFT = "draft", "Draft"
+    RUNNING = "running", "Running"
+    FULLY_AMORTIZED = "fully_amortized", "Fully amortized"
+    TERMINATED = "terminated", "Terminated"
+
+
+@audited
+class Lease(CompanyScoped):
+    """Lessee-side right-of-use asset + lease liability (no accounting standard was cited by the
+    FC's own review comment that this traces back to -- grounded here in IFRS 16 / EAS 8 style
+    mechanics). Scope for this pass, deliberately narrower than the full standard: lessee-only,
+    ordinary annuity in arrears, a single flat discount rate per lease (periodic_rate =
+    annual_rate * payment_frequency_months / 12, not compounded), no modifications and no
+    early-termination gain/loss (TERMINATED exists as a state for record-keeping only). A lease of
+    12 months or less is out of scope entirely -- see services.confirm_lease's short_term_lease
+    guard -- and should keep being expensed as ordinary rent through a normal vendor bill."""
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    name_ar = models.CharField(max_length=200, blank=True)
+    lessor = models.ForeignKey("partners.Partner", on_delete=models.PROTECT, related_name="leases")
+    category = models.ForeignKey(LeaseCategory, on_delete=models.PROTECT, related_name="leases")
+    cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    commencement_date = models.DateField()
+    lease_term_months = models.PositiveIntegerField()
+    payment_amount = models.DecimalField(**MONEY)
+    payment_frequency_months = models.PositiveIntegerField(default=1)
+    discount_rate_annual_pct = models.DecimalField(max_digits=6, decimal_places=2,
+                                                    help_text="Incremental borrowing rate, annual %")
+    initial_direct_costs = models.DecimalField(**MONEY)
+    payment_journal = models.ForeignKey("ledger.Journal", on_delete=models.PROTECT, related_name="+")
+    # Computed once at confirm() time by services.compute_lease_schedule, then held fixed for the
+    # life of the lease (no remeasurement in this pass -- see the no-modifications scope note above).
+    rou_asset_cost = models.DecimalField(**MONEY)
+    liability_opening = models.DecimalField(**MONEY)
+    state = models.CharField(max_length=20, choices=LeaseState.choices, default=LeaseState.DRAFT, db_index=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        unique_together = [("company", "code")]
+        ordering = ["code"]
+        constraints = [
+            models.CheckConstraint(condition=Q(payment_amount__gt=0), name="lease_payment_positive"),
+            models.CheckConstraint(condition=Q(lease_term_months__gt=0), name="lease_term_positive"),
+            models.CheckConstraint(condition=Q(discount_rate_annual_pct__gte=0), name="lease_rate_non_negative"),
+        ]
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
+    @property
+    def posted_rou_amortization(self):
+        return self.schedule_lines.filter(posted_rou=True).aggregate(s=Sum("rou_amortization_amount"))["s"] \
+            or Decimal("0")
+
+    @property
+    def posted_principal(self):
+        return self.schedule_lines.filter(posted_liability=True).aggregate(s=Sum("principal_amount"))["s"] \
+            or Decimal("0")
+
+    @property
+    def rou_net_book_value(self):
+        return self.rou_asset_cost - self.posted_rou_amortization
+
+    @property
+    def liability_outstanding(self):
+        return self.liability_opening - self.posted_principal
+
+
+class LeaseScheduleLine(models.Model):
+    """One row per payment period, holding both legs computed together as a unit (see
+    services.compute_lease_schedule) but posted via two separate journal entries (see
+    services.run_lease_amortization) -- a row half-posted on one leg is never regenerated or
+    deleted by a schedule recompute, same invariant as DepreciationLine for posted lines."""
+    lease = models.ForeignKey(Lease, on_delete=models.CASCADE, related_name="schedule_lines")
+    date = models.DateField()  # period end
+    payment_amount = models.DecimalField(**MONEY)
+    interest_amount = models.DecimalField(**MONEY)
+    principal_amount = models.DecimalField(**MONEY)
+    liability_balance_after = models.DecimalField(**MONEY)
+    rou_amortization_amount = models.DecimalField(**MONEY)
+    posted_liability = models.BooleanField(default=False)
+    liability_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
+                                        related_name="+")
+    posted_rou = models.BooleanField(default=False)
+    rou_entry = models.ForeignKey("ledger.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
+
+    class Meta:
+        ordering = ["date"]
+        unique_together = [("lease", "date")]
+
+
 class AucState(models.TextChoices):
     IN_PROGRESS = "in_progress", "In progress"
     CAPITALIZED = "capitalized", "Capitalized"

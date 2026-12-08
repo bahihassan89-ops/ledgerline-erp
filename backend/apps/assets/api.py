@@ -16,7 +16,8 @@ from apps.ledger.views import parse_date
 from apps.partners.models import Partner
 
 from . import services
-from .models import Asset, AssetCategory, AssetUnderConstruction, DepreciationLine
+from .models import Asset, AssetCategory, AssetUnderConstruction, DepreciationLine, Lease, LeaseCategory, \
+    LeaseScheduleLine
 
 
 class AssetCategorySerializer(CompanyScopedSerializer):
@@ -244,3 +245,96 @@ class AssetUnderConstructionViewSet(CompanyViewSet):
                           "description": l.description, "account": f"{l.account.code} {l.account.name}",
                           "account_id": l.account_id, "amount": str(l.subtotal), "currency": l.invoice.currency_id}
                          for l in services.unattached_wip_costs(self.company)])
+
+
+class LeaseCategorySerializer(CompanyScopedSerializer):
+    class Meta:
+        model = LeaseCategory
+        fields = ["id", "name", "name_ar", "rou_asset_account", "accumulated_amortization_account",
+                  "lease_liability_account", "interest_expense_account", "amortization_expense_account"]
+
+
+class LeaseScheduleLineSerializer(serializers.ModelSerializer):
+    liability_entry_number = serializers.CharField(source="liability_entry.number", read_only=True, default=None)
+    rou_entry_number = serializers.CharField(source="rou_entry.number", read_only=True, default=None)
+
+    class Meta:
+        model = LeaseScheduleLine
+        fields = ["id", "date", "payment_amount", "interest_amount", "principal_amount", "liability_balance_after",
+                  "rou_amortization_amount", "posted_liability", "liability_entry", "liability_entry_number",
+                  "posted_rou", "rou_entry", "rou_entry_number"]
+
+
+class LeaseSerializer(CompanyScopedSerializer):
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    lessor_name = serializers.CharField(source="lessor.name", read_only=True)
+    rou_net_book_value = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
+    liability_outstanding = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
+
+    class Meta:
+        model = Lease
+        fields = ["id", "code", "name", "name_ar", "lessor", "lessor_name", "category", "category_name",
+                  "cost_center", "commencement_date", "lease_term_months", "payment_amount",
+                  "payment_frequency_months", "discount_rate_annual_pct", "initial_direct_costs", "payment_journal",
+                  "rou_asset_cost", "liability_opening", "rou_net_book_value", "liability_outstanding", "state",
+                  "notes"]
+        read_only_fields = ["rou_asset_cost", "liability_opening", "state"]
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.instance and self.instance.state != "draft":
+            locked = {"commencement_date", "lease_term_months", "payment_amount", "payment_frequency_months",
+                      "discount_rate_annual_pct", "initial_direct_costs", "category", "payment_journal"}
+            if locked & set(attrs):
+                raise serializers.ValidationError("Terms of a confirmed lease cannot change.")
+        term = attrs.get("lease_term_months", getattr(self.instance, "lease_term_months", None))
+        if term is not None and term <= 12:
+            raise serializers.ValidationError(
+                {"lease_term_months": "Leases of 12 months or less are out of scope for right-of-use accounting -- "
+                                      "post this as an ordinary rent bill instead."})
+        return attrs
+
+
+class LeaseCategoryViewSet(CompanyViewSet):
+    module_code = "assets"
+    queryset = LeaseCategory.objects.all()
+    serializer_class = LeaseCategorySerializer
+    perms = {"list": "assets.lease.view", "*": "assets.lease.manage"}
+    pagination_class = None
+
+
+class LeaseViewSet(CompanyViewSet):
+    module_code = "assets"
+    queryset = Lease.objects.select_related("category", "lessor", "payment_journal")
+    serializer_class = LeaseSerializer
+    perms = {"list": "assets.lease.view", "schedule": "assets.lease.view", "register": "assets.lease.view",
+             "create": "assets.lease.manage", "update": "assets.lease.manage", "destroy": "assets.lease.manage",
+             "confirm": "assets.lease.manage", "run_amortization": "assets.lease.run"}
+    filterset_fields = ["state", "category"]
+    search_fields = ["code", "name"]
+
+    def perform_destroy(self, instance):
+        if instance.state != "draft":
+            raise BusinessError("Only draft leases can be deleted.", "not_draft")
+        instance.delete()
+
+    @action(detail=True, methods=["post"])
+    def confirm(self, request, pk=None):
+        return Response(self.get_serializer(services.confirm_lease(self.get_object(), request.user)).data)
+
+    @action(detail=True)
+    def schedule(self, request, pk=None):
+        lines = self.get_object().schedule_lines.select_related("liability_entry", "rou_entry")
+        return Response(LeaseScheduleLineSerializer(lines, many=True).data)
+
+    @action(detail=False, methods=["post"], url_path="run-amortization")
+    def run_amortization(self, request):
+        result = services.run_lease_amortization(
+            self.company, parse_date(request.data.get("up_to"), timezone.localdate()), request.user)
+        return Response({"rou_entries": [e.number for e in result["rou_entries"]],
+                         "liability_entries": [e.number for e in result["liability_entries"]]})
+
+    @action(detail=False)
+    def register(self, request):
+        return Response(services.lease_register(self.company, parse_date(request.query_params.get("as_of"),
+                                                                          timezone.localdate())))

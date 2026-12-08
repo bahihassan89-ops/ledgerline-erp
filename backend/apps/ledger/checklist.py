@@ -2,7 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 
 from apps.core.money import ZERO
 
@@ -14,7 +14,7 @@ def _item(key, title, status, detail, count=None, link=None):
 
 
 def run(company, period):
-    from apps.assets.models import Asset, DepreciationLine
+    from apps.assets.models import Asset, DepreciationLine, Lease, LeaseScheduleLine
     from apps.assets.services import unregistered_capex
     from apps.banking.models import BankStatement, BankStatementLine
     from apps.billing.models import Invoice, Payment
@@ -50,6 +50,12 @@ def run(company, period):
     out.append(_item("capex", "Fixed-asset purchases registered in the asset register",
                      "ok" if not capex else "warn", f"{capex} bill lines on fixed-asset accounts without an asset",
                      capex, "/assets"))
+    lease_amort = (LeaseScheduleLine.objects.filter(lease__company=company, date__lte=end,
+                                                    lease__state="running")
+                  .filter(Q(posted_rou=False) | Q(posted_liability=False)).count())
+    out.append(_item("lease_amortization", "Lease amortization run up to period end",
+                     "ok" if not lease_amort else "fail", f"{lease_amort} unposted lease-schedule lines",
+                     lease_amort, "/leases"))
     # Item #18 -- Law 149/2026: a VAT suspension on qualifying machinery runs one year, extendable
     # to three; this flags one that lapsed without an extension (or without disposal/clawback) so
     # it doesn't go unnoticed. Non-blocking -- it's a filing/renewal action, not a books error.

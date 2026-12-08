@@ -77,6 +77,10 @@ CATALOG = {
     "assets.asset.manage": "Register and confirm fixed assets",
     "assets.depreciation.run": "Post depreciation",
     "assets.asset.dispose": "Dispose of fixed assets",
+    # Leases (right-of-use)
+    "assets.lease.view": "View the lease register",
+    "assets.lease.manage": "Register and confirm leases",
+    "assets.lease.run": "Post lease amortization",
     # E-invoicing (ETA)
     "einvoice.document.view": "View e-invoice submissions",
     "einvoice.document.submit": "Submit, refresh and resubmit e-invoices",
@@ -122,6 +126,7 @@ SENIOR = ACCOUNTANT + [
     "ledger.entry.reverse", "partners.partner.manage", "inventory.product.manage", "inventory.stock.adjust",
     "billing.invoice.cancel", "billing.bill.cancel", "sales.order.cancel", "purchasing.order.cancel",
     "core.costcenter.manage", "core.project.manage", "core.branch.manage", "assets.asset.manage",
+    "assets.lease.manage",
     "inventory.landed_cost.manage",
     "planning.recurring.manage",
     "manufacturing.bom.manage", "einvoice.document.cancel",
@@ -131,6 +136,7 @@ CONTROLLER = SENIOR + [
     "ledger.period.close", "ledger.period.post_closed", "partners.credit_limit.manage",
     "partners.bank_change.verify",
     "core.currency.manage", "approvals.rule.manage", "assets.depreciation.run",
+    "assets.lease.run",
     "assets.asset.dispose", "ledger.revaluation.run", "ledger.import.run", "planning.budget.manage",
     "ledger.cit_worksheet.manage",
     # ledger.tax.manage and einvoice.settings.manage are still held here (Controller remains the

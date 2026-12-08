@@ -16,7 +16,7 @@ const MODULE_BY_PATH: Record<string, string> = {
   '/sales-orders': 'sales', '/invoices': 'billing', '/receipts': 'billing', '/customers': 'partners',
   '/purchase-orders': 'purchasing', '/bills': 'billing', '/vendor-payments': 'billing', '/vendors': 'partners',
   '/products': 'inventory', '/stock': 'inventory', '/landed-costs': 'inventory',
-  '/users': 'iam', '/integrations': 'integrations', '/audit': 'core', '/assets': 'assets', '/banking': 'banking',
+  '/users': 'iam', '/integrations': 'integrations', '/audit': 'core', '/assets': 'assets', '/leases': 'assets', '/banking': 'banking',
   '/cheques': 'billing', '/cheque-instalment-plans': 'billing', '/guarantee-cheques': 'billing',
   '/eta': 'einvoice', '/manufacturing': 'manufacturing', '/budgets': 'planning',
   '/recurring': 'planning', '/company-provisioning': 'core', '/company-approvals': 'core', '/team-activity': 'iam',
@@ -69,6 +69,7 @@ const NAV: [string, string, Item[]][] = [
   ]],
   ['Fixed Assets & Tax', 'الأصول الثابتة والضرائب', [
     { to: '/assets', label: 'Fixed Assets', label_ar: 'الأصول الثابتة', ico: '▦', perm: 'assets.asset.view' },
+    { to: '/leases', label: 'Leases', label_ar: 'عقود الإيجار', ico: '⌾', perm: 'assets.lease.view' },
     { to: '/eta', label: 'E-Invoicing (ETA)', label_ar: 'الفاتورة الإلكترونية (مصلحة الضرائب)', ico: '⎙', perm: 'einvoice.document.view' },
   ]],
   ['Administration', 'الإدارة', [

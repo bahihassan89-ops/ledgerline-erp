@@ -278,8 +278,9 @@ def setup(company, vat, year, egypt=None):
         income_account=acc["410101"], expense_account=acc["520301"]))
     ProductCategory.objects.get_or_create(company=company, name="Services", defaults=dict(
         cost_method="average", income_account=acc["410102"], expense_account=acc["520303"]))
-    from apps.assets.services import ensure_default_categories
+    from apps.assets.services import ensure_default_categories, ensure_default_lease_category
     ensure_default_categories(company, acc)
+    ensure_default_lease_category(company, acc)
     create_fiscal_year(company, year)
     # Every module enabled by default: setup() is the bootstrap shared by the standalone CLI
     # command, tests and create_draft_company() -- callers that want a narrower module set (the

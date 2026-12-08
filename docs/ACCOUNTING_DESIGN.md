@@ -581,6 +581,9 @@ Amounts: N = net (after discount), V = VAT, W = withholding, T = N + V − W.
 | Production: output / scrap | Finished goods · Scrap | WIP |
 | Depreciation | Depreciation expense | Accumulated depreciation |
 | Asset disposal | Accumulated depreciation · Proceeds · Loss | Cost · Gain |
+| Lease: commencement (initial recognition) | Right-of-use asset | Lease liability · Bank (initial direct costs) |
+| Lease: right-of-use amortization (monthly) | ROU amortization expense | Accumulated amortization — ROU assets |
+| Lease: payment / liability unwind (monthly) | Interest expense · Lease liability (principal) | Bank |
 | Bank charges from statement | Bank charges | Bank |
 | Accrual with auto-reverse | Expense (on date) → reversed on reverse date | Accrued expenses |
 | Year-end close | Revenue accounts · Retained earnings (if loss) | Expense accounts · Retained earnings (if profit) |

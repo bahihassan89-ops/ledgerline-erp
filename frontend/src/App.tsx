@@ -15,6 +15,7 @@ import Partners from './pages/Partners'
 import Payments from './pages/Payments'
 import Reports from './pages/Reports'
 import Assets from './pages/Assets'
+import Leases from './pages/Leases'
 import Banking from './pages/Banking'
 import Eta from './pages/Eta'
 import { LandedCosts } from './pages/Inventory'
@@ -109,6 +110,7 @@ function Routed() {
         <Route path="/integrations" element={<Integrations />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="/assets" element={<Assets />} />
+        <Route path="/leases" element={<Leases />} />
         <Route path="/banking" element={<Banking />} />
         <Route path="/cheques" element={<Cheques />} />
         <Route path="/cheque-instalment-plans" element={<ChequeInstalmentPlans />} />

@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 
 from apps.core import audit
 from apps.core.exceptions import BusinessError
@@ -14,8 +14,8 @@ from apps.core.money import ZERO, D, round_to
 from apps.ledger import services as gl
 from apps.ledger.models import JournalLine
 
-from .models import Asset, AssetCategory, AssetState, AssetUnderConstruction, AucState, DepreciationLine, Method, \
-    TaxMethod
+from .models import Asset, AssetCategory, AssetState, AssetUnderConstruction, AucState, DepreciationLine, Lease, \
+    LeaseCategory, LeaseScheduleLine, LeaseState, Method, TaxMethod
 
 
 def month_end(d):
@@ -60,6 +60,16 @@ def ensure_default_categories(company, acc):
             name_ar=ar, asset_account=acc[a], accumulated_account=acc.get(ac) if ac else None,
             expense_account=acc.get(ex) if ex else None, method=method, useful_life_months=life,
             declining_rate=dr, tax_method=tm, tax_rate_pct=tr))
+
+
+def ensure_default_lease_category(company, acc):
+    codes = ("120501", "120502", "220104", "530107", "520503")
+    if not all(c in acc for c in codes):
+        return
+    LeaseCategory.objects.get_or_create(company=company, name="Leases", defaults=dict(
+        name_ar="عقود الإيجار", rou_asset_account=acc["120501"],
+        accumulated_amortization_account=acc["120502"], lease_liability_account=acc["220104"],
+        interest_expense_account=acc["530107"], amortization_expense_account=acc["520503"]))
 
 
 @transaction.atomic
@@ -473,3 +483,188 @@ def tax_depreciation(company, year):
     return {"year": year, "rows": out,
             "note": "Reference computation under Income Tax Law 91/2005 arts. 25–27. Confirm with your tax advisor; "
                     "the optional 30% first-year deduction for production machinery (art. 27) is not applied."}
+
+
+# --------------------------------------------------------------------------- leases
+
+def _periodic_lease_rate(lease):
+    """Simple nominal-rate proportioning, not compounded -- see Lease's docstring for why."""
+    return D(lease.discount_rate_annual_pct) / Decimal(100) * Decimal(lease.payment_frequency_months) / Decimal(12)
+
+
+def _annuity_pv(payment, rate, n):
+    """Present value of an ordinary annuity of `n` payments of `payment`, in arrears, at periodic `rate`."""
+    if rate == 0:
+        return payment * n
+    growth = (Decimal(1) + rate) ** n
+    return payment * (Decimal(1) - Decimal(1) / growth) / rate
+
+
+@transaction.atomic
+def compute_lease_schedule(lease):
+    """(Re)build the unposted tail of both schedule legs together. A line posted on either leg is
+    never touched or regenerated -- same invariant as Asset.compute_schedule for DepreciationLine."""
+    lease.schedule_lines.filter(posted_liability=False, posted_rou=False).delete()
+    decimals = lease.company.base_currency.decimals
+    n = lease.lease_term_months // lease.payment_frequency_months
+    rate = _periodic_lease_rate(lease)
+    remaining = list(lease.schedule_lines.order_by("date"))
+    if not remaining:
+        lease.liability_opening = round_to(_annuity_pv(lease.payment_amount, rate, n), decimals)
+        lease.rou_asset_cost = lease.liability_opening + lease.initial_direct_costs
+        lease.save(update_fields=["liability_opening", "rou_asset_cost", "updated_at"])
+    start_index = len(remaining)
+    balance = remaining[-1].liability_balance_after if remaining else lease.liability_opening
+    rou_cumulative = sum((l.rou_amortization_amount for l in remaining), ZERO)
+    out = []
+    for i in range(start_index, n):
+        d = add_months(lease.commencement_date, (i + 1) * lease.payment_frequency_months)
+        interest = round_to(balance * rate, decimals)
+        principal = lease.payment_amount - interest
+        if i == n - 1:
+            # Last period: force the liability to zero out exactly, same rationale as the final-
+            # period handling in Asset.compute_schedule's straight-line branch.
+            principal = balance
+            interest = lease.payment_amount - principal
+        balance -= principal
+        # Cumulative-target rounding for ROU amortization -- exact algorithm reused from
+        # Asset.compute_schedule's straight-line branch (apps/assets/services.py:83-100).
+        target = round_to(lease.rou_asset_cost * (i + 1) / n, decimals)
+        rou_amt = target - rou_cumulative
+        rou_cumulative = target
+        out.append(LeaseScheduleLine(lease=lease, date=d, payment_amount=lease.payment_amount,
+                                     interest_amount=interest, principal_amount=principal,
+                                     liability_balance_after=balance, rou_amortization_amount=rou_amt))
+    LeaseScheduleLine.objects.bulk_create(out)
+    return out
+
+
+@transaction.atomic
+def confirm_lease(lease, user):
+    lease = Lease.objects.select_for_update().select_related("category", "lessor", "payment_journal",
+                                                              "company").get(pk=lease.pk)
+    if lease.state != LeaseState.DRAFT:
+        raise BusinessError("Only draft leases can be confirmed.", "invalid_state")
+    if lease.lease_term_months <= 12:
+        raise BusinessError("Leases of 12 months or less are out of scope for right-of-use accounting -- "
+                            "post this as an ordinary rent bill instead.", "short_term_lease")
+    if not lease.lessor.is_vendor:
+        raise BusinessError(f"{lease.lessor.name} is not a vendor.", "not_vendor")
+    j = lease.payment_journal
+    if j.company_id != lease.company_id or j.type not in ("bank", "cash") or not j.default_account_id:
+        raise BusinessError("Choose a bank or cash journal with a default account.", "invalid_journal")
+    compute_lease_schedule(lease)
+    cat = lease.category
+    # Initial recognition -- the defining entry of on-balance-sheet lease accounting, putting both
+    # the ROU asset and the lease liability on the books at commencement. Unlike a purchased fixed
+    # asset (recognized when its vendor bill posts, long before confirm() ever runs), a lease has
+    # no such prior transaction: this is the only point in the system where the liability is ever
+    # established, so it has to be posted here rather than assumed from the stored field alone.
+    specs = [gl.LineSpec(account=cat.rou_asset_account, debit=lease.rou_asset_cost,
+                         cost_center=lease.cost_center, description=f"Lease commencement {lease.code}"[:255]),
+             gl.LineSpec(account=cat.lease_liability_account, credit=lease.liability_opening,
+                        partner=lease.lessor, description=f"Lease commencement {lease.code}"[:255])]
+    if lease.initial_direct_costs:
+        specs.append(gl.LineSpec(account=j.default_account, credit=lease.initial_direct_costs,
+                                 description=f"Initial direct costs {lease.code}"[:255]))
+    entry = gl.create_entry(lease.company, gl.journal_for(lease.company, "general_journal", "general"),
+                            lease.commencement_date, specs, user=user,
+                            reference=f"LEASE-COMMENCE {lease.code}",
+                            narration=f"Lease commencement {lease.code} — {lease.name}",
+                            source=("lease_commencement", lease.pk))
+    gl.post_entry(entry, user, allow_control=True)
+    lease.state = LeaseState.RUNNING
+    lease.save(update_fields=["state", "updated_at"])
+    audit.record("confirm", lease, {"liability_opening": str(lease.liability_opening),
+                                    "rou_asset_cost": str(lease.rou_asset_cost), "entry": entry.number})
+    return lease
+
+
+@transaction.atomic
+def run_lease_amortization(company, up_to, user):
+    """Post every unposted lease-schedule line dated on or before `up_to`. Two kinds of entries:
+    one ROU-amortization entry per month (non-cash, grouped across leases exactly like
+    run_depreciation groups across assets), and one liability/payment entry per lease per period
+    (a real cash leg -- different leases may use different payment journals/dates, unlike
+    depreciation, which is company-wide and date-uniform)."""
+    rou_qs = (LeaseScheduleLine.objects.select_for_update()
+             .filter(lease__company=company, posted_rou=False, date__lte=up_to, lease__state=LeaseState.RUNNING)
+             .select_related("lease", "lease__category").order_by("date", "lease__code"))
+    by_month = defaultdict(list)
+    for ln in rou_qs:
+        by_month[ln.date].append(ln)
+    journal = gl.journal_for(company, "depreciation_journal", "depreciation")
+    rou_entries = []
+    for d in sorted(by_month):
+        lines = by_month[d]
+        specs = []
+        for ln in lines:
+            lease, cat = ln.lease, ln.lease.category
+            specs.append(gl.LineSpec(account=cat.amortization_expense_account, debit=ln.rou_amortization_amount,
+                                     cost_center=lease.cost_center,
+                                     description=f"ROU amortization {lease.code} {lease.name}"[:255]))
+            specs.append(gl.LineSpec(account=cat.accumulated_amortization_account, credit=ln.rou_amortization_amount,
+                                     description=f"ROU amortization {lease.code}"))
+        entry = gl.create_entry(company, journal, d, specs, user=user, reference=f"ROU-AMORT {d:%Y-%m}",
+                                narration=f"Right-of-use amortization for {d:%B %Y} ({len(lines)} leases)",
+                                source=("lease_rou_amortization", int(d.strftime("%Y%m"))))
+        entry = gl.post_entry(entry, user, allow_control=True)
+        for ln in lines:
+            ln.posted_rou, ln.rou_entry = True, entry
+            ln.save(update_fields=["posted_rou", "rou_entry"])
+        rou_entries.append(entry)
+
+    liability_qs = (LeaseScheduleLine.objects.select_for_update()
+                    .filter(lease__company=company, posted_liability=False, date__lte=up_to,
+                           lease__state=LeaseState.RUNNING)
+                    .select_related("lease", "lease__category", "lease__payment_journal", "lease__lessor")
+                    .order_by("date", "lease__code"))
+    liability_entries = []
+    for ln in liability_qs:
+        lease, cat, j = ln.lease, ln.lease.category, ln.lease.payment_journal
+        bank = j.default_account
+        # Item #16 precedent -- same overdraft check post_payment runs before an outbound payment.
+        gl.check_overdraft(company, bank, ln.date, -ln.payment_amount, user)
+        specs = [
+            gl.LineSpec(account=cat.interest_expense_account, debit=ln.interest_amount, partner=lease.lessor,
+                       cost_center=lease.cost_center, description=f"Lease interest {lease.code}"[:255]),
+            gl.LineSpec(account=cat.lease_liability_account, debit=ln.principal_amount, partner=lease.lessor,
+                       description=f"Lease liability {lease.code}"[:255]),
+            gl.LineSpec(account=bank, credit=ln.payment_amount, description=f"Lease payment {lease.code}"[:255]),
+        ]
+        entry = gl.create_entry(company, j, ln.date, specs, user=user,
+                                reference=f"LEASE {lease.code} {ln.date:%Y-%m}",
+                                narration=f"Lease payment {lease.code} — {lease.name}",
+                                source=("lease_payment", ln.pk))
+        entry = gl.post_entry(entry, user, allow_control=True)
+        ln.posted_liability, ln.liability_entry = True, entry
+        ln.save(update_fields=["posted_liability", "liability_entry"])
+        liability_entries.append(entry)
+
+    for lease in Lease.objects.filter(company=company, state=LeaseState.RUNNING):
+        if not lease.schedule_lines.filter(Q(posted_rou=False) | Q(posted_liability=False)).exists():
+            lease.state = LeaseState.FULLY_AMORTIZED
+            lease.save(update_fields=["state", "updated_at"])
+    if rou_entries or liability_entries:
+        audit.record("run_lease_amortization", (rou_entries + liability_entries)[-1],
+                     {"up_to": str(up_to), "rou_entries": [e.number for e in rou_entries],
+                      "liability_entries": [e.number for e in liability_entries]}, company_id=company.pk)
+    return {"rou_entries": rou_entries, "liability_entries": liability_entries}
+
+
+def lease_register(company, as_of):
+    """Reporting analogue of register(): ROU net book value, outstanding liability, and the
+    liability's current portion (principal due within 12 months of `as_of`) -- this is where the
+    current/non-current liability split lives, deliberately as a report rather than a GL
+    reclassification (see Lease's docstring, scope decision #6)."""
+    rows = []
+    cutoff = add_months(as_of, 12)
+    for lease in (Lease.objects.filter(company=company, state__in=[LeaseState.RUNNING, LeaseState.FULLY_AMORTIZED])
+                  .select_related("lessor", "category")):
+        current_portion = (lease.schedule_lines.filter(posted_liability=False, date__lte=cutoff)
+                           .aggregate(s=Sum("principal_amount"))["s"] or ZERO)
+        rows.append({"id": lease.pk, "code": lease.code, "name": lease.name, "lessor": lease.lessor.name,
+                    "state": lease.state, "rou_net_book_value": str(lease.rou_net_book_value),
+                    "liability_outstanding": str(lease.liability_outstanding),
+                    "liability_current_portion": str(current_portion)})
+    return {"as_of": as_of, "rows": rows}
