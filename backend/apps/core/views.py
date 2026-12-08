@@ -68,7 +68,8 @@ class CompanyViewSetCurrent(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     serializer_class = CompanySerializer
     permission_classes = [ErpPermission]
     perms = {"list": "core.company.view", "current": ["core.company.view", "ledger.account.view"],
-             "apply_settings_change": "core.company.manage", "b2c_ereceipt": "core.company.manage"}
+             "apply_settings_change": "core.company.manage", "b2c_ereceipt": "core.company.manage",
+             "settings_change_requests": "core.company.view"}
 
     def get_object(self):
         return resolve_company(self.request)
@@ -95,6 +96,14 @@ class CompanyViewSetCurrent(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
                                 company=self.get_object())
         company = services.apply_company_settings_change(req, request.user)
         return Response(self.get_serializer(company).data)
+
+    @action(detail=False, methods=["get"], url_path="settings-change-requests")
+    def settings_change_requests(self, request):
+        """So the frontend has somewhere to show a request and offer Apply once it clears
+        approval -- apply_settings_change above had no caller before this (see item #8 follow-up:
+        approval only flips CompanySettingsChangeRequest.state, it never applies the change)."""
+        qs = CompanySettingsChangeRequest.objects.filter(company=self.get_object()).order_by("-created_at")[:20]
+        return Response(CompanySettingsChangeRequestSerializer(qs, many=True).data)
 
     @action(detail=False, methods=["get", "post"], url_path="b2c-ereceipt")
     def b2c_ereceipt(self, request):

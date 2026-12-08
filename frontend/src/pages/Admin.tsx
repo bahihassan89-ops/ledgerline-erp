@@ -133,6 +133,62 @@ const COMPANY_FIELDS: [string, string, string][] = [
   ['tax_number', 'Tax registration no. (9 digits)', 'الرقم الضريبي (9 أرقام)'], ['registration_number', 'Commercial registration', 'السجل التجاري'],
   ['tax_office', 'Tax office (المأمورية)', 'مأمورية الضرائب'], ['country', 'Country', 'الدولة'],
 ]
+function SettingsChangeRequests() {
+  const { t } = useLang()
+  const { data, reload } = useFetch<any>('/company/settings-change-requests/')
+  const { can } = useAuth()
+  const { run, busy } = useAction()
+  const rows = Array.isArray(data) ? data : []
+  if (!rows.length) return null
+  const apply = async (r: any) => {
+    if (!window.confirm(t('Apply this approved settings change now? This writes the changes onto the company record.',
+                           'تطبيق تغيير الإعدادات المعتمد هذا الآن؟ سيكتب هذا التغييرات على سجل الشركة.'))) return
+    if (await run(() => post('/company/apply-settings-change/', { request: r.id }), t('Settings change applied', 'تم تطبيق تغيير الإعدادات'))) reload()
+  }
+  return <div className="stack">
+    <h3>{t('Settings change requests', 'طلبات تغيير الإعدادات')}</h3>
+    <DataTable rows={rows} cols={[
+      { key: 'created_at', title: t('Requested', 'تاريخ الطلب'), render: (r) => fmtDate(r.created_at) },
+      { key: 'reason', title: t('Reason', 'السبب') },
+      { key: 'state', title: t('Status', 'الحالة'), render: (r) => <StateBadge state={r.state} /> },
+      { key: 'a', title: '', render: (r) => (r.state === 'approved' && can('core.company.manage'))
+        ? <button type="button" className="sm primary" disabled={busy} onClick={() => apply(r)}>{t('Apply', 'تطبيق')}</button> : null },
+    ]} />
+  </div>
+}
+
+const B2C_ERECEIPT_OPTIONS: [string, string, string][] = [
+  ['unknown', 'Not yet checked', 'لم يُفحص بعد'],
+  ['not_applicable', 'Tax registration number is not on an ETA e-receipt taxpayer list', 'الرقم الضريبي غير مدرج ضمن قائمة مكلّفي الإيصال الإلكتروني'],
+  ['applicable', 'On an ETA e-receipt taxpayer list — see note for how B2C receipts are issued', 'مدرج ضمن قائمة مكلّفي الإيصال الإلكتروني — راجع الملاحظة لمعرفة كيفية إصدار إيصالات B2C'],
+]
+function B2CEreceiptPanel({ data, reload }: { data: any; reload: () => void }) {
+  const { t } = useLang()
+  const { can } = useAuth()
+  const { run, busy } = useAction()
+  const [status, setStatus] = useState(data.b2c_ereceipt_status)
+  const [note, setNote] = useState(data.b2c_ereceipt_note || '')
+  const ro = !can('core.company.manage')
+  const save = async () => {
+    if (await run(() => post('/company/b2c-ereceipt/', { status, note }),
+                  t('B2C e-receipt status saved', 'تم حفظ حالة الإيصال الإلكتروني'))) reload()
+  }
+  return <div className="stack">
+    <h3>{t('B2C e-receipts', 'إيصالات B2C الإلكترونية')}</h3>
+    <div className="muted">{t('A separate ETA mandate from e-invoicing, for named taxpayers only (see ACCOUNTING_DESIGN.md §13.7). Required before this company can be approved.',
+                               'منظومة منفصلة عن الفوترة الإلكترونية لدى مصلحة الضرائب، لمكلّفين محدَّدين فقط. مطلوبة قبل اعتماد هذه الشركة.')}</div>
+    <div className="grid form">
+      <Field label={t('Status', 'الحالة')}><select value={status} onChange={(e) => setStatus(e.target.value)} disabled={ro}>
+        {B2C_ERECEIPT_OPTIONS.map(([k, en, ar]) => <option key={k} value={k}>{t(en, ar)}</option>)}
+      </select></Field>
+      {data.b2c_ereceipt_checked_by_name && <Field label={t('Last checked', 'آخر فحص')}>
+        <input disabled value={`${data.b2c_ereceipt_checked_by_name} · ${fmtDate(data.b2c_ereceipt_checked_at)}`} /></Field>}
+    </div>
+    {status === 'applicable' && <Field label={t('Note (required)', 'ملاحظة (مطلوبة)')}><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} disabled={ro} /></Field>}
+    {!ro && <div><button className="primary" disabled={busy} onClick={save}>{t('Save', 'حفظ')}</button></div>}
+  </div>
+}
+
 function CompanyTab() {
   const { t } = useLang()
   const { data, setData, reload } = useFetch<any>('/company/current/')
@@ -170,6 +226,8 @@ function CompanyTab() {
       </select></Field>
     </div>
     {!ro && <div><button className="primary" disabled={busy} onClick={save}>{t('Save', 'حفظ')}</button></div>}
+    <B2CEreceiptPanel data={data} reload={reload} />
+    <SettingsChangeRequests />
   </div>
 }
 

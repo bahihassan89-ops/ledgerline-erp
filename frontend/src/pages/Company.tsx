@@ -10,6 +10,11 @@ const COMPANY_TYPES: [string, string, string][] = [
   ['agriculture', 'Agriculture', 'زراعة'], ['other', 'Other', 'أخرى'],
 ]
 const STEPS: [string, string, string][] = [['basic', 'Basic info', 'معلومات أساسية'], ['modules', 'Modules', 'الوحدات'], ['team', 'Team & approval limits', 'الفريق وحدود الاعتماد'], ['review', 'Review & submit', 'مراجعة وإرسال']]
+const B2C_ERECEIPT_OPTIONS: [string, string, string][] = [
+  ['unknown', 'Not yet checked', 'لم يُفحص بعد'],
+  ['not_applicable', 'Tax registration number is not on an ETA e-receipt taxpayer list', 'الرقم الضريبي غير مدرج ضمن قائمة مكلّفي الإيصال الإلكتروني'],
+  ['applicable', 'On an ETA e-receipt taxpayer list — see note for how B2C receipts are issued', 'مدرج ضمن قائمة مكلّفي الإيصال الإلكتروني — راجع الملاحظة لمعرفة كيفية إصدار إيصالات B2C'],
+]
 
 function blankForm() {
   return { name: '', name_ar: '', code: '', company_type: 'trading', country: '', currency: '', vat: '', fy_start_month: 1, year: new Date().getFullYear() }
@@ -65,6 +70,10 @@ export function CompanyProvisioning() {
     const r = await run(() => post(`/company-provisioning/${wiz.company.id}/submit/`), t('Submitted for CEO approval', 'تم الإرسال لاعتماد الرئيس التنفيذي'))
     if (r) { setWiz(null); reload() }
   }
+  const saveB2c = async () => {
+    const r = await run(() => post(`/company-provisioning/${wiz.company.id}/b2c-ereceipt/`, wiz.b2c), t('B2C e-receipt status saved', 'تم حفظ حالة الإيصال الإلكتروني'))
+    if (r) setWiz({ ...wiz, company: r, b2c: { status: r.b2c_ereceipt_status, note: r.b2c_ereceipt_note || '' } })
+  }
   const toggleModule = (code: string) => setWiz({ ...wiz, modules: wiz.modules.map((m: any) => m.module_code === code ? { ...m, enabled: !m.enabled } : m) })
 
   return (
@@ -86,8 +95,8 @@ export function CompanyProvisioning() {
             <button onClick={() => setWiz(null)}>{t('Cancel', 'إلغاء')}</button>
             {wiz.step === 'basic' && <button className="primary" disabled={busy || !wiz.form.name || !wiz.form.code} onClick={createDraft}>{t('Create draft', 'إنشاء مسودة')}</button>}
             {wiz.step === 'modules' && wiz.modules && <button className="primary" disabled={busy} onClick={saveModules}>{t('Save & continue', 'حفظ واستمرار')}</button>}
-            {wiz.step === 'team' && <button className="primary" disabled={busy} onClick={() => setWiz({ ...wiz, step: 'review' })}>{t('Continue', 'استمرار')}</button>}
-            {wiz.step === 'review' && <button className="primary" disabled={busy} onClick={submit}>{t('Submit for CEO approval', 'إرسال لاعتماد الرئيس التنفيذي')}</button>}
+            {wiz.step === 'team' && <button className="primary" disabled={busy} onClick={() => setWiz({ ...wiz, step: 'review', b2c: { status: wiz.company.b2c_ereceipt_status, note: wiz.company.b2c_ereceipt_note || '' } })}>{t('Continue', 'استمرار')}</button>}
+            {wiz.step === 'review' && <button className="primary" disabled={busy || wiz.b2c?.status === 'unknown'} onClick={submit}>{t('Submit for CEO approval', 'إرسال لاعتماد الرئيس التنفيذي')}</button>}
           </>}>
           <div className="tabs" style={{ marginBottom: 12 }}>{STEPS.map(([k, en, ar]) => <button key={k} className={wiz.step === k ? 'on' : ''} disabled>{t(en, ar)}</button>)}</div>
 
@@ -171,6 +180,16 @@ export function CompanyProvisioning() {
               <dt>{t('Enabled modules', 'الوحدات المفعَّلة')}</dt><dd>{(wiz.modules || []).filter((m: any) => m.enabled).map((m: any) => m.description || label(m.module_code)).join(', ')}</dd>
               <dt>{t('Team', 'الفريق')}</dt><dd>{t(`${(wiz.employees || []).length} employee(s) staffed`, `${(wiz.employees || []).length} موظف معيَّن`)}</dd>
             </dl>
+            <h4>{t('B2C e-receipts', 'إيصالات B2C الإلكترونية')}</h4>
+            <div className="muted">{t('A separate ETA mandate from e-invoicing, for named taxpayers only (see ACCOUNTING_DESIGN.md §13.7). Required before the CEO can approve this company.',
+                                       'منظومة منفصلة عن الفوترة الإلكترونية لدى مصلحة الضرائب، لمكلّفين محدَّدين فقط. مطلوبة قبل أن يتمكن الرئيس التنفيذي من اعتماد هذه الشركة.')}</div>
+            <div className="grid form">
+              <Field label={t('Status', 'الحالة')}><select value={wiz.b2c.status} onChange={(e) => setWiz({ ...wiz, b2c: { ...wiz.b2c, status: e.target.value } })}>
+                {B2C_ERECEIPT_OPTIONS.map(([k, en, ar]) => <option key={k} value={k}>{t(en, ar)}</option>)}
+              </select></Field>
+            </div>
+            {wiz.b2c.status === 'applicable' && <Field label={t('Note (required)', 'ملاحظة (مطلوبة)')}><textarea rows={2} value={wiz.b2c.note} onChange={(e) => setWiz({ ...wiz, b2c: { ...wiz.b2c, note: e.target.value } })} /></Field>}
+            <div><button className="sm" disabled={busy} onClick={saveB2c}>{t('Save', 'حفظ')}</button></div>
           </div>}
         </Modal>
       )}
@@ -214,7 +233,8 @@ export function CompanyApprovals() {
         { key: 'submitted_at', title: t('Submitted', 'تاريخ الإرسال'), render: (r) => r.submitted_at ? new Date(r.submitted_at).toLocaleString() : '—' },
       ]} /></div>
       {cur && <Modal title={cur.name} onClose={() => setCur(null)}
-        footer={<><button className="danger" disabled={busy} onClick={reject}>{t('Reject', 'رفض')}</button><button className="primary" disabled={busy} onClick={approve}>{t('Approve & activate', 'اعتماد وتفعيل')}</button></>}>
+        footer={<><button className="danger" disabled={busy} onClick={reject}>{t('Reject', 'رفض')}</button>
+          <button className="primary" disabled={busy || cur.b2c_ereceipt_status === 'unknown'} onClick={approve}>{t('Approve & activate', 'اعتماد وتفعيل')}</button></>}>
         <dl className="kv">
           <dt>{t('Code', 'الرمز')}</dt><dd className="mono">{cur.code}</dd>
           <dt>{t('Legal name', 'الاسم القانوني')}</dt><dd>{cur.legal_name}</dd>
@@ -222,6 +242,11 @@ export function CompanyApprovals() {
           <dt>{t('Country', 'الدولة')}</dt><dd>{cur.country}</dd>
           <dt>{t('Base currency', 'العملة الأساسية')}</dt><dd>{cur.base_currency}</dd>
           <dt>{t('Submitted', 'تاريخ الإرسال')}</dt><dd>{cur.submitted_at ? new Date(cur.submitted_at).toLocaleString() : '—'}</dd>
+          <dt>{t('B2C e-receipts', 'إيصالات B2C الإلكترونية')}</dt>
+          <dd>{cur.b2c_ereceipt_status === 'unknown'
+            ? <span className="bad">{t('Not yet checked by the preparer', 'لم يفحصها من أعدّها بعد')}</span>
+            : t(B2C_ERECEIPT_OPTIONS.find(([k]) => k === cur.b2c_ereceipt_status)?.[1] || cur.b2c_ereceipt_status,
+                B2C_ERECEIPT_OPTIONS.find(([k]) => k === cur.b2c_ereceipt_status)?.[2] || cur.b2c_ereceipt_status)}</dd>
         </dl>
       </Modal>}
     </>
