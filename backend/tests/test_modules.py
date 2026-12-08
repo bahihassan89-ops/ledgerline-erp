@@ -823,3 +823,26 @@ def test_close_checklist_nonresident_wht_ok_when_withheld_or_domestic(eg):
     res = run(eg.c, FiscalPeriod.objects.get(company=eg.c, number=1))
     items = {i["key"]: i for i in res["items"]}
     assert items["nonresident_wht"]["status"] == "ok" and items["nonresident_wht"]["count"] == 0
+
+
+def test_close_checklist_form41_warns_only_in_a_deadline_month(eg):
+    # The FC's own review comment states the rule directly (quarterly, due end of April/July/
+    # October/January) -- no tax-advisor confirmation needed, unlike the non-resident WHT rate.
+    from apps.ledger.checklist import run
+    from apps.ledger.models import FiscalPeriod
+    jan = run(eg.c, FiscalPeriod.objects.get(company=eg.c, number=1))
+    feb = run(eg.c, FiscalPeriod.objects.get(company=eg.c, number=2))
+    jan_items = {i["key"]: i for i in jan["items"]}
+    feb_items = {i["key"]: i for i in feb["items"]}
+    assert jan_items["form41"]["status"] == "warn" and jan_items["form41"]["count"] == 1
+    assert feb_items["form41"]["status"] == "ok" and feb_items["form41"]["count"] == 0
+    assert jan["ready_to_close"]  # warn never blocks the close
+
+
+def test_form41_deadlines_in_matches_fc_quarterly_rule(eg):
+    from apps.billing.services import form41_deadlines_in
+    start, end = eg.d(1, 1), eg.d(12, 31)
+    deadlines = form41_deadlines_in(start, end)
+    assert [d.month for d in deadlines] == [1, 4, 7, 10]
+    assert all(d == eg.d(d.month, d.day) and d.day in (28, 29, 30, 31) for d in deadlines)
+    assert form41_deadlines_in(eg.d(2, 1), eg.d(2, 28)) == []

@@ -1,7 +1,7 @@
 """Accounts receivable / payable: invoices, bills, credit notes, payments, allocations."""
 from calendar import monthrange
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -1082,6 +1082,20 @@ def subledger_reconciliation(company, as_of):
         out[kind] = {"subledger": str(sub), "general_ledger": str(bal), "difference": str(bal - sub),
                      "reconciled": bal == sub}
     return {"as_of": as_of, **out}
+
+
+def form41_deadlines_in(start, end):
+    """Every Form 41 filing/payment deadline falling within [start, end] -- the FC's own review
+    comment states the rule directly (quarterly, filed and paid by the end of April, July, October
+    and January), so unlike the non-resident WHT rate or the company-specific 2%/5% categories,
+    this one needs no tax-advisor confirmation before being surfaced as a reminder."""
+    deadlines = []
+    for year in range(start.year, end.year + 1):
+        for month in (1, 4, 7, 10):
+            d = date(year, month, monthrange(year, month)[1])
+            if start <= d <= end:
+                deadlines.append(d)
+    return deadlines
 
 
 def withholding_report(company, date_from, date_to, scope="purchase"):

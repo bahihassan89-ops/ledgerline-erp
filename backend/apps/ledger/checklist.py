@@ -19,7 +19,7 @@ def run(company, period):
     from apps.banking.models import BankStatement, BankStatementLine
     from apps.billing.models import Invoice, Payment
     from apps.billing.revaluation import preview
-    from apps.billing.services import subledger_reconciliation
+    from apps.billing.services import form41_deadlines_in, subledger_reconciliation
     from apps.einvoice.models import EtaDocument, EtaReceivedDocument
     from apps.einvoice.services import eta_settings, overdue_documents
     from apps.inventory.services import valuation_report
@@ -65,6 +65,18 @@ def run(company, period):
                      "ok" if not vat_susp else "warn",
                      f"{vat_susp} asset(s) with a VAT suspension that expired without an extension", vat_susp,
                      "/assets"))
+    # FC review: Form 41 (quarterly withholding-tax return) is filed and paid by the end of the
+    # month following the quarter (April/July/October/January) -- a fact the FC's own comment
+    # states directly, unlike the non-resident WHT rate or the company-specific 2%/5% categories,
+    # which still need the tax advisor. Non-blocking -- it's a filing action, not a books error --
+    # and there's no filing-state model to check against, so this only reminds when a deadline
+    # actually falls inside the period being closed, rather than tracking whether it was filed.
+    form41_due = form41_deadlines_in(start, end)
+    out.append(_item("form41", "Form 41 (quarterly withholding-tax return) filing deadline",
+                     "ok" if not form41_due else "warn",
+                     (f"Due {form41_due[0]}: file and pay the quarter's withholding tax to the Tax Authority"
+                      if form41_due else "No Form 41 deadline falls within this period"),
+                     len(form41_due), "/reports?r=withholding"))
     banks = Journal.objects.filter(company=company, type="bank", active=True)
     missing, unmatched = [], 0
     for j in banks:
