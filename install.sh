@@ -53,6 +53,16 @@ if [ ! -f .env ]; then
   ask ERP_TLS      "Email for HTTPS certificate notices, or 'internal' for a private network"
   ask BACKUP_PASSPHRASE_CHOICE "Backup passphrase (leave empty to generate one)" "generate"
   [ "$BACKUP_PASSPHRASE_CHOICE" = generate ] && BACKUP_PASSPHRASE=$(secret) || BACKUP_PASSPHRASE=$BACKUP_PASSPHRASE_CHOICE
+  echo "Outbound email (invoices/statements) needs an SMTP account. No account yet? Choose 'skip':"
+  echo "the server will still run, emails just won't be sent until you add SMTP details to .env later."
+  ask ERP_EMAIL_SETUP "SMTP account ready now, or 'skip' for later" "skip"
+  if [ "$ERP_EMAIL_SETUP" != skip ]; then
+    ask ERP_EMAIL_HOST          "SMTP host"
+    ask ERP_EMAIL_PORT          "SMTP port" "587"
+    ask ERP_EMAIL_HOST_USER     "SMTP username"
+    ask ERP_EMAIL_HOST_PASSWORD "SMTP password"
+    ask ERP_EMAIL_FROM          "From address" "no-reply@$ERP_DOMAIN"
+  fi
   umask 077
   cat > .env <<ENV
 # Ledgerline ERP configuration: created $(date -u +%F). Keep this file private (chmod 600) and backed up
@@ -68,6 +78,17 @@ BACKUP_INTERVAL_HOURS=24
 BACKUP_KEEP_DAILY=14
 BACKUP_KEEP_MONTHS=60
 ERP_TRIAL=$TRIAL
+$(if [ "$ERP_EMAIL_SETUP" = skip ]; then
+  echo "# No SMTP account yet: emails are logged, not sent. Add SMTP settings below and re-run"
+  echo "# ./install.sh once you have one -- see docs/OPERATIONS.md."
+  echo "ERP_EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend"
+else
+  echo "ERP_EMAIL_HOST=$ERP_EMAIL_HOST"
+  echo "ERP_EMAIL_PORT=$ERP_EMAIL_PORT"
+  echo "ERP_EMAIL_HOST_USER=$ERP_EMAIL_HOST_USER"
+  echo "ERP_EMAIL_HOST_PASSWORD=$ERP_EMAIL_HOST_PASSWORD"
+  echo "ERP_EMAIL_FROM=$ERP_EMAIL_FROM"
+fi)
 ENV
   chmod 600 .env
   NEW_INSTALL=1
@@ -136,3 +157,10 @@ cat <<MSG
   3. Arrange off-site copies of the ./backups folder (see docs/OPERATIONS.md §4).
   4. Create users for the team under Administration → Users and assign each person a role.
 MSG
+grep -q '^ERP_EMAIL_BACKEND=.*console' .env && cat <<MSG
+
+  No SMTP account was configured, so emails are only logged, not sent. Add ERP_EMAIL_HOST,
+  ERP_EMAIL_PORT, ERP_EMAIL_HOST_USER, ERP_EMAIL_HOST_PASSWORD and ERP_EMAIL_FROM to .env,
+  remove the ERP_EMAIL_BACKEND line, then re-run: sudo ./install.sh
+MSG
+true
