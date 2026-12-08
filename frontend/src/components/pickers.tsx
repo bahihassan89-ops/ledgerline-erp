@@ -29,13 +29,13 @@ export function PartnerSelect({ value, onChange, disabled, kind, allowEmpty }: P
   )
 }
 
-export function SimpleSelect({ path, value, onChange, disabled, allowEmpty, labelOf, query, filter }: P & { path: string; labelOf: (x: any) => string; query?: any; filter?: (x: any) => boolean }) {
+export function SimpleSelect({ path, value, onChange, disabled, allowEmpty, labelOf, query, filter, placeholder }: P & { path: string; labelOf: (x: any) => string; query?: any; filter?: (x: any) => boolean }) {
   const { t } = useLang()
   const all = useOptions<any>(path, query)
   const items = filter ? all.filter(filter) : all
   return (
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : (isNaN(Number(e.target.value)) ? e.target.value : Number(e.target.value)))} disabled={disabled}>
-      {allowEmpty !== false && <option value="">{t('— none —', '— بدون —')}</option>}
+      <option value="" disabled={allowEmpty === false}>{allowEmpty !== false ? t('— none —', '— بدون —') : (placeholder ?? t('Select…', 'اختر…'))}</option>
       {items.map((x) => <option key={x.id ?? x.code} value={x.id ?? x.code}>{labelOf(x)}</option>)}
     </select>
   )
