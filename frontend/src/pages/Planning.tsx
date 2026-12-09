@@ -40,9 +40,10 @@ function BudgetReport({ budget }: any) {
   const fy = useFetch<any[]>('/fiscal-years/').data?.find((y) => y.id === budget.fiscal_year)
   const [from, setFrom] = useState<string>('')
   const [to, setTo] = useState<string>('')
-  const { data } = useFetch<any>(`/budgets/${budget.id}/report/`, { date_from: from || undefined, date_to: to || undefined })
+  const { data, error } = useFetch<any>(`/budgets/${budget.id}/report/`, { date_from: from || undefined, date_to: to || undefined })
   return (
     <div className="card">
+      {error && <div className="alert bad">{error}</div>}
       <div className="toolbar">
         <select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">{t('From start of year', 'من بداية السنة')}</option>{fy?.periods.map((p: any) => <option key={p.id} value={p.start_date}>{t('From', 'من')} {p.name}</option>)}</select>
         <select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{t('To end of year', 'إلى نهاية السنة')}</option>{fy?.periods.map((p: any) => <option key={p.id} value={p.end_date}>{t('To', 'إلى')} {p.name}</option>)}</select>
