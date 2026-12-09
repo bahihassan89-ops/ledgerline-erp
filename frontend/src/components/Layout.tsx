@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { get, patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -125,6 +125,31 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id)
   }, [me, canSeeApprovals])
 
+  // Per-nav-item/group unread-notification badges: a lightweight endpoint returns just the
+  // unread rows' URLs (capped), and each URL is mapped here to the NAV item whose `to` is the
+  // longest-matching prefix. The Approvals item keeps its own precise pendingApprovals count
+  // above (it means "you can decide this now", a narrower signal than "a notification exists"),
+  // so its own notifications are excluded here to avoid a confusing double count.
+  const [notifUrls, setNotifUrls] = useState<string[]>([])
+  useEffect(() => {
+    if (!me) return
+    const poll = () => { get<{ urls: string[] }>('/notifications/unread-urls/').then((d) => setNotifUrls(d.urls)).catch(() => {}) }
+    poll()
+    const id = window.setInterval(poll, 20_000)
+    return () => window.clearInterval(id)
+  }, [me])
+  const allNavItems = useMemo(() => NAV.flatMap(([, , items]) => items), [])
+  const itemCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const url of notifUrls) {
+      const match = allNavItems.filter((i) => i.to === url || (i.to !== '/' && url.startsWith(i.to)))
+        .sort((a, b) => b.to.length - a.to.length)[0]
+      if (match && match.to !== '/approvals') counts[match.to] = (counts[match.to] || 0) + 1
+    }
+    return counts
+  }, [notifUrls, allNavItems])
+  const countFor = (i: Item) => (i.to === '/approvals' ? pendingApprovals : (itemCounts[i.to] || 0))
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -140,9 +165,10 @@ export default function Layout({ children }: { children: ReactNode }) {
           {NAV.map(([group, group_ar, items]) => {
             const visible = items.filter((i) => (i.perm ? can(i.perm) : true) && (i.globalPerm ? canGlobal(i.globalPerm) : true))
             if (!visible.length) return null
-            return <div key={group}><div className="nav-group">{t(group, group_ar)}</div>
-              {visible.map((i) => <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{t(i.label, i.label_ar)}
-                {i.to === '/approvals' && pendingApprovals > 0 && <span className="nav-badge">{pendingApprovals > 99 ? '99+' : pendingApprovals}</span>}</NavLink>)}
+            const groupCount = visible.reduce((s, i) => s + countFor(i), 0)
+            return <div key={group}><div className="nav-group">{t(group, group_ar)}{groupCount > 0 && <span className="nav-badge">{groupCount > 99 ? '99+' : groupCount}</span>}</div>
+              {visible.map((i) => { const count = countFor(i); return <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{t(i.label, i.label_ar)}
+                {count > 0 && <span className="nav-badge">{count > 99 ? '99+' : count}</span>}</NavLink> })}
             </div>
           })}
         </nav>

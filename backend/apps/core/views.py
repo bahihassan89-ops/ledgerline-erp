@@ -5,6 +5,7 @@ import time
 import uuid
 
 from django.conf import settings
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -291,6 +292,17 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, view
     @action(detail=False, methods=["get"], url_path="unread-count")
     def unread_count(self, request):
         return Response({"count": self.get_queryset().filter(read_at__isnull=True).count()})
+
+    @action(detail=False, methods=["get"], url_path="unread-urls")
+    def unread_urls(self, request):
+        """Unread notification URLs for the currently-selected company (plus company-less/system
+        ones) -- lets the sidebar badge the relevant nav item/group without fetching full rows.
+        Capped at 200: this only drives presence/absence of a badge count, not a list to display."""
+        company = resolve_company(request)
+        qs = (self.get_queryset().filter(read_at__isnull=True, url__gt="")
+              .filter(Q(company_id=company.pk) | Q(company_id__isnull=True))
+              .order_by("-created_at")[:200])
+        return Response({"urls": list(qs.values_list("url", flat=True))})
 
     @action(detail=False, methods=["post"], url_path="mark-all-read")
     def mark_all_read(self, request):
