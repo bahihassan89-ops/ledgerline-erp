@@ -533,6 +533,20 @@ class AccountingSettings(models.Model):
                                                                ("block", "Block")], default="allow")
     imprest_company_ceiling = models.DecimalField(max_digits=20, decimal_places=4, default=Decimal("50000"))
     imprest_single_payment_cap = models.DecimalField(max_digits=20, decimal_places=4, default=Decimal("100000"))
+    # Item #17 -- the accounts the dedicated per-employee payroll import (apps.ledger.imports
+    # .payroll_journal) posts to, auto-wired for new/upgraded companies in DEFAULT_ACCOUNTS to the
+    # same standard accounts the generic "Payroll summary" journal-import preset already used
+    # (520101/520103/210305/210203/210201). employer_social_insurance_pct is the employer's own
+    # statutory contribution rate -- a company-specific/legally-set figure, never guessed here;
+    # defaults to 0 until Finance enters it, same caution as the ecl_rate_* fields above.
+    salaries_expense_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT, related_name="+")
+    social_insurance_expense_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT,
+                                                          related_name="+")
+    social_insurance_payable_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT,
+                                                          related_name="+")
+    payroll_tax_payable_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT, related_name="+")
+    accrued_salaries_account = models.ForeignKey(Account, null=True, on_delete=models.PROTECT, related_name="+")
+    employer_social_insurance_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
 
 
 class EntryState(models.TextChoices):

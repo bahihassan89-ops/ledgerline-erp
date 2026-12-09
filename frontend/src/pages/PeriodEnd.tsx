@@ -62,6 +62,9 @@ const TEMPLATES: Record<string, [string, string]> = {
   'open-items-payable': ['partner_code,number,date,due_date,currency,amount,rate', 'V001,BILL-778,2025-12-20,2026-01-19,EGP,12000,1'],
 }
 
+const PAYROLL_HEADER = 'employee_code,name,gross,employee_si,income_tax,net'
+const PAYROLL_EXAMPLE = ['E001,Employee 1,60000,6600,5100,48300', 'E002,Employee 2,40000,4400,3400,32200'].join('\n')
+
 const JOURNAL_HEADER = 'account_code,debit,credit,description,partner_code,cost_center_code'
 // Item #17 -- a ready-made, correctly-balanced example for the one import kind accountants reach
 // for every month: the payroll summary from an external payroll provider/HR system. Uses the
@@ -90,30 +93,34 @@ export function Imports() {
   const go = async () => {
     const body: any = { rows, date }
     if (tab.startsWith('open-items')) body.kind = tab.endsWith('receivable') ? 'receivable' : 'payable'
-    if (tab === 'journal') { body.journal = journal; body.narration = narration }
+    if (tab === 'journal' || tab === 'payroll') { body.journal = journal; body.narration = narration }
     const r = await run(() => post(`/imports/${kind}/`, body), t('Imported', 'تم الترحيل'))
     if (r) { setResult(r); setRows([]) }
   }
-  const tpl: [string, string] = tab === 'journal' ? [JOURNAL_HEADER, JOURNAL_PRESETS[preset].rows] : TEMPLATES[tab]
+  const tpl: [string, string] = tab === 'journal' ? [JOURNAL_HEADER, JOURNAL_PRESETS[preset].rows]
+    : tab === 'payroll' ? [PAYROLL_HEADER, PAYROLL_EXAMPLE] : TEMPLATES[tab]
   return (
     <>
       <PageHead title={t('Imports & Go-Live', 'ترحيل الأرصدة') + ' — ترحيل الأرصدة'} sub={t('Bring balances from the previous system: 1) opening trial balance, 2) open customer and vendor items, 3) opening stock (Stock → Opening stock). Opening Balance Equity must end at zero.', 'استيراد الأرصدة من النظام السابق: 1) ميزان المراجعة الافتتاحي، 2) بنود العملاء والموردين المفتوحة، 3) المخزون الافتتاحي (المخزون ← المخزون الافتتاحي). يجب أن ينتهي حساب حقوق ملكية الافتتاح عند الصفر.')} />
-      <Tabs tabs={[['opening-balances', t('1. Opening trial balance', '1. ميزان المراجعة الافتتاحي')], ['open-items-receivable', t('2a. Open customer items', '2أ. بنود العملاء المفتوحة')], ['open-items-payable', t('2b. Open vendor items', '2ب. بنود الموردين المفتوحة')], ['journal', t('Journal from spreadsheet', 'قيد من جدول بيانات')]]} value={tab} onChange={(v) => { setTab(v); setRows([]); setResult(null) }} />
+      <Tabs tabs={[['opening-balances', t('1. Opening trial balance', '1. ميزان المراجعة الافتتاحي')], ['open-items-receivable', t('2a. Open customer items', '2أ. بنود العملاء المفتوحة')], ['open-items-payable', t('2b. Open vendor items', '2ب. بنود الموردين المفتوحة')], ['journal', t('Journal from spreadsheet', 'قيد من جدول بيانات')], ['payroll', t('Payroll', 'الرواتب')]]} value={tab} onChange={(v) => { setTab(v); setRows([]); setResult(null); if (v === 'payroll') setNarration(t('Payroll', 'الرواتب')) }} />
       <div className="card card-body stack">
         {tab === 'opening-balances' && <div className="alert info">{t('Every account except receivables, payables, inventory and WIP (those come from steps 2 and 3). The difference is parked in Opening Balance Equity.', 'كل الحسابات باستثناء العملاء والموردين والمخزون وتحت التنفيذ (تأتي من الخطوتين 2 و3). يُرحَّل الفرق إلى حقوق ملكية الافتتاح.')}</div>}
         {tab.startsWith('open-items') && <div className="alert info">{t('One row per unpaid invoice/bill with its original number and due date (negative amount = credit note). Imported items are not e-invoiced.', 'سطر واحد لكل فاتورة غير مسددة برقمها الأصلي وتاريخ استحقاقها (مبلغ سالب = إشعار دائن). البنود المستوردة لا تُفوتر إلكترونياً.')}</div>}
         {tab === 'journal' && <div className="alert info">{t('Creates a ', 'يُنشئ قيداً بحالة ')}<b>{t('draft', 'مسودة')}</b>{t(' journal entry (payroll summaries, allocations…) for review and posting.', ' (ملخصات رواتب، توزيعات…) للمراجعة والترحيل.')}</div>}
+        {tab === 'payroll' && <div className="alert info">{t('One row per employee: gross pay and deductions only — net pay is computed, not entered (if your export has its own net column, it must match exactly or the row is rejected). The employer\'s own social-insurance share is computed from the rate in Accounting Setup and added automatically. Creates a draft journal entry for review and posting.',
+                                                              'سطر واحد لكل موظف: الراتب الإجمالي والاستقطاعات فقط — يُحسَب صافي الراتب ولا يُدخَل (إن كان في ملفك عمود صافي، يجب أن يطابق الحساب تمامًا وإلا يُرفض السطر). تُحسَب حصة صاحب العمل في التأمينات الاجتماعية من المعدل في إعدادات المحاسبة وتُضاف تلقائيًا. يُنشئ قيدًا بحالة مسودة للمراجعة والترحيل.')}</div>}
         <div className="grid form">
           {tab !== 'open-items-receivable' && tab !== 'open-items-payable' && <Field label={t('Entry date', 'تاريخ القيد')}><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
-          {tab === 'journal' && <><Field label={t('Template', 'القالب')} hint={t("Pick the one closest to what you're importing, then download it to see the exact columns", 'اختر الأقرب لما تستورده، ثم نزّله لمعرفة الأعمدة الدقيقة')}>
+          {tab === 'journal' && <Field label={t('Template', 'القالب')} hint={t("Pick the one closest to what you're importing, then download it to see the exact columns", 'اختر الأقرب لما تستورده، ثم نزّله لمعرفة الأعمدة الدقيقة')}>
             <select value={preset} onChange={(e) => { const p = e.target.value; setPreset(p); setNarration(lang === 'ar' ? JOURNAL_PRESETS[p].narrationAr : JOURNAL_PRESETS[p].narrationEn) }}>
               {Object.entries(JOURNAL_PRESETS).map(([k, v]) => <option key={k} value={k}>{lang === 'ar' ? v.labelAr : v.labelEn}</option>)}
-            </select></Field>
-            <Field label={t('Journal', 'اليومية')}><JournalSelect types={['general', 'bank', 'cash']} value={journal} onChange={setJournal} /></Field><Field label={t('Narration', 'البيان')}><input value={narration} onChange={(e) => setNarration(e.target.value)} /></Field></>}
+            </select></Field>}
+          {(tab === 'journal' || tab === 'payroll') && <><Field label={t('Journal', 'اليومية')}><JournalSelect types={['general', 'bank', 'cash']} value={journal} onChange={setJournal} /></Field>
+            <Field label={t('Narration', 'البيان')}><input value={narration} onChange={(e) => setNarration(e.target.value)} /></Field></>}
           <Field label={t('CSV file', 'ملف CSV')} hint={`${t('Columns:', 'الأعمدة:')} ${tpl[0]}`}><input type="file" accept=".csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setRows(parseCSV(await f.text())) }} /></Field>
         </div>
         <div className="row"><button className="sm" onClick={() => download(`${tab}-template.csv`, `${tpl[0]}\n${tpl[1]}\n`)}>{t('Download template', 'تنزيل القالب')}</button><span style={{ flex: 1 }} />
-          <button className="primary" disabled={busy || !rows.length || (tab === 'journal' && !journal)} onClick={go}>{t('Import', 'استيراد')} {rows.length || ''} {t('rows', 'سطر')}</button></div>
+          <button className="primary" disabled={busy || !rows.length || ((tab === 'journal' || tab === 'payroll') && !journal)} onClick={go}>{t('Import', 'استيراد')} {rows.length || ''} {t('rows', 'سطر')}</button></div>
         {rows.length > 0 && <div style={{ maxHeight: 300, overflow: 'auto' }}><DataTable rows={rows.map((r, i) => ({ ...r, id: i }))} cols={Object.keys(rows[0]).map((k) => ({ key: k, title: k }))} /></div>}
         {result && <div className="alert ok"><pre className="mono" style={{ margin: 0 }}>{JSON.stringify(result, null, 2)}</pre></div>}
       </div>

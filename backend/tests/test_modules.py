@@ -638,6 +638,92 @@ def test_go_live_imports_clear_opening_equity(eg):
     assert D(ag["totals"]["1_30"]) == D(30000)  # due 31 Jan, 29 days overdue
 
 
+# ------------------------------------------------------------------ payroll import (Item #17)
+
+
+def test_payroll_import_computes_employer_share_and_posts_balanced_draft(eg):
+    from apps.ledger.imports import payroll_journal
+    eg.c.accounting.employer_social_insurance_pct = D("18.75")
+    eg.c.accounting.save()
+    rows = [{"employee_code": "E001", "name": "Employee 1", "gross": "60000", "employee_si": "6600",
+            "income_tax": "5100"},
+           {"employee_code": "E002", "name": "Employee 2", "gross": "40000", "employee_si": "4400",
+            "income_tax": "3400"}]
+    r = payroll_journal(eg.c, eg.J["GEN"], eg.d(1, 31), "January payroll", rows, eg.cfo)
+    assert r["gross"] == "100000" and r["employee_social_insurance"] == "11000"
+    assert r["income_tax"] == "8500" and r["net_pay"] == "80500"
+    assert r["employer_social_insurance"] == "18750.00"  # 18.75% of 100,000
+
+    entry = JournalEntry.objects.get(pk=r["entry_id"])
+    assert entry.state == "draft"  # for review, same as the generic journal_csv import
+    lines = {l.account_id: l for l in entry.lines.all()}
+    assert lines[eg.A["520101"].pk].debit == D(100000)  # gross salaries expense
+    assert lines[eg.A["520103"].pk].debit == D(18750)  # employer's own SI share, computed not entered
+    assert lines[eg.A["210305"].pk].credit == D(8500)  # payroll income tax payable
+    assert lines[eg.A["210203"].pk].credit == D(29750)  # SI payable: 11,000 employee + 18,750 employer
+    assert lines[eg.A["210201"].pk].credit == D(80500)  # net salaries payable
+    assert sum(l.debit for l in entry.lines.all()) == sum(l.credit for l in entry.lines.all())
+
+
+def test_payroll_import_validates_a_stated_net_pay_column(eg):
+    """The actual "HR reconciliation" this item asks for: a mismatched net column from the payroll
+    provider's own export is rejected rather than silently trusted."""
+    from apps.ledger.imports import payroll_journal
+    rows = [{"gross": "10000", "employee_si": "1100", "income_tax": "900", "net": "7999"}]  # should be 8000
+    with pytest.raises(BusinessError) as ei:
+        payroll_journal(eg.c, eg.J["GEN"], eg.d(1, 31), "Payroll", rows, eg.cfo)
+    assert ei.value.code == "import_errors"
+    assert "does not match" in str(ei.value.details)
+    rows[0]["net"] = "8000"  # corrected -- now reconciles
+    r = payroll_journal(eg.c, eg.J["GEN"], eg.d(1, 31), "Payroll", rows, eg.cfo)
+    assert r["net_pay"] == "8000"
+
+
+def test_payroll_import_rejects_deductions_exceeding_gross(eg):
+    from apps.ledger.imports import payroll_journal
+    rows = [{"gross": "1000", "employee_si": "600", "income_tax": "600"}]
+    with pytest.raises(BusinessError) as ei:
+        payroll_journal(eg.c, eg.J["GEN"], eg.d(1, 31), "Payroll", rows, eg.cfo)
+    assert ei.value.code == "import_errors"
+    assert "exceed gross pay" in str(ei.value.details)
+
+
+def test_payroll_import_rejects_empty_batch(eg):
+    from apps.ledger.imports import payroll_journal
+    with pytest.raises(BusinessError) as ei:
+        payroll_journal(eg.c, eg.J["GEN"], eg.d(1, 31), "Payroll", [], eg.cfo)
+    assert ei.value.code == "empty_import"
+
+
+def test_payroll_import_with_no_employer_si_configured_omits_that_line(eg):
+    """employer_social_insurance_pct defaults to 0 -- no line is posted for an amount that's
+    genuinely zero, same convention as the Decimal zero-omission elsewhere in this app's postings."""
+    from apps.ledger.imports import payroll_journal
+    rows = [{"gross": "10000", "employee_si": "1000", "income_tax": "500"}]
+    r = payroll_journal(eg.c, eg.J["GEN"], eg.d(1, 31), "Payroll", rows, eg.cfo)
+    assert r["employer_social_insurance"] == "0.00"
+    entry = JournalEntry.objects.get(pk=r["entry_id"])
+    assert eg.A["520103"].pk not in {l.account_id for l in entry.lines.all()}
+
+
+def test_payroll_import_api_requires_import_run_permission(eg):
+    from .conftest import make_user
+    clerk = make_user(eg.c, "eg_payroll_clerk", "Accounting Clerk")
+    controller = make_user(eg.c, "eg_payroll_ctrl", "Financial Controller")
+    from rest_framework.test import APIClient
+
+    def client(user):
+        c = APIClient()
+        c.force_authenticate(user)
+        c.credentials(HTTP_X_COMPANY=str(eg.c.pk))
+        return c
+    body = {"rows": [{"gross": "10000", "employee_si": "1000", "income_tax": "500"}],
+           "date": str(eg.d(1, 31)), "journal": eg.J["GEN"].pk, "narration": "Payroll"}
+    assert client(clerk).post("/api/imports/payroll/", body, format="json").status_code == 403
+    r = client(controller).post("/api/imports/payroll/", body, format="json")
+    assert r.status_code == 201, r.content
+
+
 # ------------------------------------------------------------------ manufacturing
 
 def test_manufacturing_actual_costing(eg):

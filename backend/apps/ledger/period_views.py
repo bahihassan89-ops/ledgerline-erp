@@ -58,7 +58,7 @@ class RevaluationView(APIView):
 
 
 class ImportView(APIView):
-    """POST /api/imports/<kind>/  kind = opening-balances | open-items | journal"""
+    """POST /api/imports/<kind>/  kind = opening-balances | open-items | journal | payroll"""
     permission_classes = [ErpPermission]
     perms = {"post": "ledger.import.run"}
 
@@ -80,4 +80,12 @@ class ImportView(APIView):
             j = get_object_or_404(Journal, pk=jid, company=c)
             return Response(imports.journal_csv(c, j, d, request.data.get("narration", "Imported journal"), rows,
                                                 request.user), status=201)
+        if kind == "payroll":
+            try:
+                jid = int(request.data.get("journal"))
+            except (TypeError, ValueError):
+                raise Http404("Invalid journal id.")
+            j = get_object_or_404(Journal, pk=jid, company=c)
+            return Response(imports.payroll_journal(c, j, d, request.data.get("narration", "Payroll"), rows,
+                                                     request.user), status=201)
         return Response({"detail": "Unknown import."}, status=404)

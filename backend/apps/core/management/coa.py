@@ -264,4 +264,7 @@ DEFAULT_ACCOUNTS = {
     "wip_account": "110304", "labour_absorbed_account": "510203", "overhead_absorbed_account": "510204",
     "production_scrap_account": "510205", "subcontracting_clearing_account": "210105",
     "cheque_bounce_fee_account": "520306", "vat_input_unmatched_account": "110405",
+    "salaries_expense_account": "520101", "social_insurance_expense_account": "520103",
+    "social_insurance_payable_account": "210203", "payroll_tax_payable_account": "210305",
+    "accrued_salaries_account": "210201",
 }

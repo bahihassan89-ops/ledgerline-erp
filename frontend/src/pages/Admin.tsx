@@ -271,6 +271,11 @@ const DEFAULTS: [string, string, string, (a: any) => boolean][] = [
   ['inventory_adjustment_account', 'Inventory adjustments', 'تسويات المخزون', (a) => a.account_class === 'expense'], ['fx_gain_account', 'Realised FX gain', 'أرباح صرف عملة محققة', (a) => a.account_class === 'income'],
   ['fx_loss_account', 'Realised FX loss', 'خسائر صرف عملة محققة', (a) => a.account_class === 'expense'], ['retained_earnings_account', 'Retained earnings', 'الأرباح المحتجزة', (a) => a.account_type === 'retained_earnings'],
   ['bad_debt_expense_account', 'Bad debt expense (invoice write-offs)', 'مصروف الديون المعدومة (كتابة الفواتير كخسارة)', (a) => a.account_class === 'expense'],
+  ['salaries_expense_account', 'Salaries and wages expense', 'مصروف الأجور والمرتبات', (a) => a.account_class === 'expense'],
+  ['social_insurance_expense_account', 'Social insurance expense (employer share)', 'مصروف التأمينات الاجتماعية (حصة صاحب العمل)', (a) => a.account_class === 'expense'],
+  ['social_insurance_payable_account', 'Social insurance payable', 'التأمينات الاجتماعية المستحقة', (a) => a.account_class === 'liability'],
+  ['payroll_tax_payable_account', 'Payroll income tax payable', 'ضريبة كسب العمل المستحقة', (a) => a.account_class === 'liability'],
+  ['accrued_salaries_account', 'Accrued salaries / net pay', 'الأجور والمرتبات المستحقة / صافي الراتب', (a) => a.account_class === 'liability'],
 ]
 const JOURNAL_DEFAULTS: [string, string, string][] = [['sales_journal', 'Sales journal', 'دفتر المبيعات'], ['purchase_journal', 'Purchase journal', 'دفتر المشتريات'], ['inventory_journal', 'Inventory journal', 'دفتر المخزون'],
   ['opening_journal', 'Opening balances journal', 'دفتر الأرصدة الافتتاحية'], ['depreciation_journal', 'Depreciation journal', 'دفتر الإهلاك'], ['general_journal', 'General journal', 'دفتر اليومية العامة'], ['closing_journal', 'Closing journal', 'دفتر الإقفال']]
@@ -290,6 +295,10 @@ function DefaultsTab() {
     <div className="muted">{t('Applied to each AR aging bucket on the "ECL aged receivables" report. Leave at 0% if you don\'t provision for bad debts.',
                                'تُطبَّق على كل فئة عمرية للمدينين في تقرير "أعمار الذمم - خسائر الائتمان المتوقعة". اتركها عند 0% إذا كنت لا تُكوّن مخصصًا للديون المعدومة.')}</div>
     <div className="grid form">{ECL_RATES.map(([k, en, ar]) => <Field key={k} label={`${t(en, ar)} %`}><input className="num" value={data[k] ?? ''} onChange={(e) => setData({ ...data, [k]: e.target.value })} /></Field>)}</div>
+    <h3>{t('Payroll import (employer social insurance)', 'استيراد الرواتب (التأمينات الاجتماعية — حصة صاحب العمل)')}</h3>
+    <div className="muted">{t('The employer\'s own statutory social-insurance contribution rate, applied to gross pay by the Payroll import (Imports & Go-Live → Payroll). A company-specific, legally set figure — leave at 0% until Finance confirms it; nothing is guessed here.',
+                               'نسبة مساهمة صاحب العمل القانونية في التأمينات الاجتماعية، تُطبَّق على الراتب الإجمالي عبر استيراد الرواتب (ترحيل الأرصدة ← الرواتب). رقم خاص بالشركة ومحدد قانونًا — اتركه عند 0% حتى يؤكده قسم المالية؛ لا يُخمَّن هنا.')}</div>
+    <div className="grid form"><Field label={t('Employer social insurance %', 'نسبة التأمينات الاجتماعية — صاحب العمل %')}><input className="num" value={data.employer_social_insurance_pct ?? ''} onChange={(e) => setData({ ...data, employer_social_insurance_pct: e.target.value })} /></Field></div>
     <h3>{t('Bank overdraft control', 'ضبط السحب على المكشوف البنكي')}</h3>
     <div className="muted">{t('When a payment or cheque clearing would run a bank/cash account further below zero than its own overdraft facility (set per account in the Chart of Accounts). "Allow" (default) keeps today\'s behaviour with no check at all.',
                                'عندما تؤدي دفعة أو تسوية شيك إلى تجاوز حساب بنك/نقدية سقف تسهيل السحب على المكشوف الخاص به (المحدد لكل حساب في دليل الحسابات). "سماح" (الافتراضي) يحافظ على السلوك الحالي بدون أي فحص.')}</div>

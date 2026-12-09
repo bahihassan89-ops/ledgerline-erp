@@ -14,7 +14,7 @@ from django.db import transaction
 
 from apps.core.exceptions import BusinessError
 from apps.core.models import CostCenter
-from apps.core.money import ZERO, D
+from apps.core.money import ZERO, D, round_to
 
 from . import services as gl
 from .models import Account
@@ -141,3 +141,88 @@ def journal_csv(company, journal, on_date, narration, rows, user):
         raise BusinessError(f"Imported lines do not balance: debit {total_d} vs credit {total_c}.", "unbalanced")
     e = gl.create_entry(company, journal, on_date, specs, user=user, reference="CSV import", narration=narration)
     return {"entry_id": e.pk, "lines": len(specs), "total": str(total_d)}
+
+
+@transaction.atomic
+def payroll_journal(company, journal, on_date, narration, rows, user):
+    """Dedicated payroll import (Item #17): one row per employee -- gross, employee_si (the
+    employee's own social-insurance deduction), income_tax (payroll income tax withheld) -- builds
+    the full payroll journal automatically, rather than requiring the preparer to hand-split every
+    debit/credit line themselves the way the generic journal_csv() importer does (its own "Payroll
+    summary" preset is still a correctly-balanced starting point for a one-off/manual case, but it's
+    a static example with a single aggregate line per account -- no per-employee detail, no computed
+    employer share, no reconciliation check).
+
+    Net pay is always *computed* (gross − employee_si − income_tax), never taken as a separate
+    input. If a row also carries its own `net` column -- as most payroll/HR system exports do -- it
+    is validated against that computed figure and a mismatch is reported as a row error rather than
+    silently trusted; this is the actual "HR reconciliation" this item asks for, catching a wrong
+    rate or a mistyped deduction in the HR export before anything posts.
+
+    The employer's own social-insurance contribution is computed here from
+    AccountingSettings.employer_social_insurance_pct applied to the batch's total gross -- a
+    company-wide statutory percentage set once in Settings, not something an individual payslip
+    states, so it is never a per-row input.
+
+    rows: employee_code (optional, reconciliation-only -- this app has no HR/employee module, so
+    it's never validated against anything), name, gross, employee_si, income_tax, net (optional)."""
+    st = gl.settings_for(company)
+    acc = {field: gl.require_account(getattr(st, field), label) for field, label in [
+        ("salaries_expense_account", "salaries and wages expense account"),
+        ("social_insurance_expense_account", "social insurance (employer share) expense account"),
+        ("social_insurance_payable_account", "social insurance payable account"),
+        ("payroll_tax_payable_account", "payroll income tax payable account"),
+        ("accrued_salaries_account", "accrued salaries / net pay account")]}
+
+    total_gross = total_employee_si = total_tax = total_net = ZERO
+    errors = []
+    for i, r in enumerate(rows, 1):
+        gross, employee_si, tax = D(r.get("gross")), D(r.get("employee_si")), D(r.get("income_tax"))
+        if gross <= 0:
+            errors.append(f"Row {i}: gross pay must be positive.")
+            continue
+        if employee_si < 0 or tax < 0:
+            errors.append(f"Row {i}: deductions cannot be negative.")
+            continue
+        net = gross - employee_si - tax
+        if net < 0:
+            errors.append(f"Row {i}: deductions ({employee_si + tax}) exceed gross pay ({gross}).")
+            continue
+        if r.get("net") not in (None, ""):
+            stated_net = D(r["net"])
+            if stated_net != net:
+                errors.append(f"Row {i}: stated net pay {stated_net} does not match "
+                              f"gross − deductions = {net}.")
+                continue
+        total_gross += gross
+        total_employee_si += employee_si
+        total_tax += tax
+        total_net += net
+    if errors:
+        raise BusinessError("The payroll was not imported.", "import_errors", {"errors": errors})
+    if not total_gross:
+        raise BusinessError("No payroll rows to import.", "empty_import")
+
+    employer_si = round_to(total_gross * st.employer_social_insurance_pct / Decimal(100),
+                           company.base_currency.decimals)
+    total_si_payable = total_employee_si + employer_si
+
+    specs = [gl.LineSpec(account=acc["salaries_expense_account"], debit=total_gross,
+                         description="Gross salaries")]
+    if employer_si:
+        specs.append(gl.LineSpec(account=acc["social_insurance_expense_account"], debit=employer_si,
+                                 description="Social insurance — employer share"))
+    if total_tax:
+        specs.append(gl.LineSpec(account=acc["payroll_tax_payable_account"], credit=total_tax,
+                                 description="Payroll income tax withheld"))
+    if total_si_payable:
+        specs.append(gl.LineSpec(account=acc["social_insurance_payable_account"], credit=total_si_payable,
+                                 description="Social insurance payable (employee + employer)"))
+    specs.append(gl.LineSpec(account=acc["accrued_salaries_account"], credit=total_net,
+                             description="Net salaries payable"))
+
+    e = gl.create_entry(company, journal, on_date, specs, user=user, reference="Payroll import",
+                        narration=narration or "Payroll")
+    return {"entry_id": e.pk, "employees": len(rows), "gross": str(total_gross),
+           "employer_social_insurance": str(employer_si), "employee_social_insurance": str(total_employee_si),
+           "income_tax": str(total_tax), "net_pay": str(total_net)}
