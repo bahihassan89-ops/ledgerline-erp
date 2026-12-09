@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import MONEY, QTY, RATE, Branch, Company, CompanyScoped, CostCenter, Currency, Project
+from apps.core.models import MONEY, QTY, RATE, Branch, Company, CompanyScoped, CostCenter, Currency, Project, Sector
 from apps.core.signals import audited
 
 
@@ -39,6 +39,7 @@ ACCOUNT_TYPES = {
     "non_current_asset": AccountClass.ASSET,
     "capital_wip": AccountClass.ASSET,         # assets under construction / pre-operating costs, not depreciated
     "biological_asset": AccountClass.ASSET,    # orchards, livestock etc. for agricultural companies
+    "deferred_tax_asset": AccountClass.ASSET,  # future tax benefit from a deductible temporary difference
 
     "payable": AccountClass.LIABILITY,
     "current_liability": AccountClass.LIABILITY,
@@ -49,6 +50,7 @@ ACCOUNT_TYPES = {
     "wht_payable": AccountClass.LIABILITY,     # tax withheld from vendors, due to the Tax Authority
     "notes_payable": AccountClass.LIABILITY,   # cheques issued, not yet cleared (أوراق الدفع)
     "non_current_liability": AccountClass.LIABILITY,
+    "deferred_income": AccountClass.LIABILITY,  # revenue/grants received but not yet earned, long-term
     "equity": AccountClass.EQUITY,
     "retained_earnings": AccountClass.EQUITY,
     "revenue": AccountClass.INCOME,
@@ -602,6 +604,7 @@ class JournalLine(models.Model):
     amount_currency = models.DecimalField(**MONEY)  # signed, transaction currency (+debit / -credit)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    sector = models.ForeignKey(Sector, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     tax = models.ForeignKey(Tax, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     tax_base = models.DecimalField(**MONEY)
     product = models.ForeignKey("inventory.Product", null=True, blank=True, on_delete=models.PROTECT,

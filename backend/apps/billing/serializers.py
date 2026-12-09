@@ -17,7 +17,7 @@ class InvoiceLineSerializer(CompanyScopedSerializer):
         model = InvoiceLine
         fields = ["id", "product", "description", "account", "account_code", "quantity", "unit_price",
                   "discount_pct", "tax", "withholding_tax", "other_tax", "subtotal", "tax_amount", "wht_amount",
-                  "other_tax_amount", "total", "cost_center", "project", "sales_line", "purchase_line"]
+                  "other_tax_amount", "total", "cost_center", "project", "sector", "sales_line", "purchase_line"]
         read_only_fields = ["subtotal", "tax_amount", "wht_amount", "other_tax_amount", "total", "sales_line",
                            "purchase_line"]
 

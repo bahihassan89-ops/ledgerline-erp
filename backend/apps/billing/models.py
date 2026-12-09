@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import MONEY, QTY, RATE, CompanyScoped, CostCenter, Currency, Project
+from apps.core.models import MONEY, QTY, RATE, CompanyScoped, CostCenter, Currency, Project, Sector
 from apps.core.signals import audited
 
 
@@ -139,6 +139,7 @@ class InvoiceLine(models.Model):
     total = models.DecimalField(**MONEY)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    sector = models.ForeignKey(Sector, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     # Item #22 -- set only via apps.assets.services.attach_bill_line_to_auc, not through the normal
     # invoice-editing form: tags this cost as one of a construction-in-progress project's costs.
     auc = models.ForeignKey("assets.AssetUnderConstruction", null=True, blank=True, on_delete=models.PROTECT,

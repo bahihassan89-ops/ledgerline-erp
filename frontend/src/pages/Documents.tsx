@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Attachments from '../components/Attachments'
-import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, OtherTaxSelect, PartnerSelect, ProductSelect, ProjectSelect, SimpleSelect, TaxSelect, WhtSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, OtherTaxSelect, PartnerSelect, ProductSelect, ProjectSelect, SectorSelect, SimpleSelect, TaxSelect, WhtSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { del, get, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -68,7 +68,7 @@ export default function Documents({ kind }: { kind: Kind }) {
   )
 }
 
-type L = { id?: number; product: number | null; description: string; account: number | null; quantity: string; unit_price: string; discount_pct: string; tax: number | null; withholding_tax: number | null; other_tax: number | null; cost_center: number | null; project: number | null; purchase_line?: number; sales_line?: number }
+type L = { id?: number; product: number | null; description: string; account: number | null; quantity: string; unit_price: string; discount_pct: string; tax: number | null; withholding_tax: number | null; other_tax: number | null; cost_center: number | null; project: number | null; sector: number | null; purchase_line?: number; sales_line?: number }
 
 export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: Kind; doc: any; defaults?: any; onClose: () => void; onChanged: () => void }) {
   const cfg = CFG[kind]
@@ -117,7 +117,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
     const account = kind === 'invoices' ? (p.income_account || cat?.income_account) : (p.expense_account || cat?.expense_account)
     setLine(i, { product: id, description: p.name, account: account ?? null, unit_price: String(num(kind === 'invoices' ? p.sale_price : p.purchase_price)), tax: (kind === 'invoices' ? p.sale_tax : p.purchase_tax) ?? null, withholding_tax: partnerWht })
   }
-  const body = () => ({ ...h, due_date: h.due_date || null, lines: lines.map((l) => ({ id: l.id, product: l.product, description: l.description || '-', account: l.account, quantity: l.quantity || '0', unit_price: l.unit_price || '0', discount_pct: l.discount_pct || '0', tax: l.tax, withholding_tax: l.withholding_tax, other_tax: l.other_tax, cost_center: l.cost_center, project: l.project })) })
+  const body = () => ({ ...h, due_date: h.due_date || null, lines: lines.map((l) => ({ id: l.id, product: l.product, description: l.description || '-', account: l.account, quantity: l.quantity || '0', unit_price: l.unit_price || '0', discount_pct: l.discount_pct || '0', tax: l.tax, withholding_tax: l.withholding_tax, other_tax: l.other_tax, cost_center: l.cost_center, project: l.project, sector: l.sector })) })
   const save = async () => { const r = await run(() => (d ? put(`${cfg.base}${d.id}/`, body()) : post(cfg.base, body())), t('Saved', 'تم الحفظ')); if (r) { setD(r); onChanged() }; return r }
   const doPost = async () => {
     const saved = editable ? await save() : d
@@ -162,7 +162,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
       </div>
       <div className="card">
         <div className="table-wrap"><table className="data lines">
-          <thead><tr><th style={{ width: '15%' }}>{t('Product', 'المنتج')}</th><th>{t('Description', 'الوصف')}</th><th style={{ width: '15%' }}>{t('Account', 'الحساب')}</th><th className="num" style={{ width: 75 }}>{t('Qty', 'الكمية')}</th><th className="num" style={{ width: 100 }}>{t('Unit price', 'سعر الوحدة')}</th><th className="num" style={{ width: 65 }}>{t('Disc %', 'الخصم %')}</th><th style={{ width: 120 }} title={t('Required on every line -- use the zero-rated/exempt code if no VAT applies', 'مطلوب في كل سطر -- استخدم كود الصفر/المعفى إذا لم تنطبق ضريبة قيمة مضافة')}>{t('VAT *', 'ض.ق.م *')}</th><th style={{ width: 120 }}>{t('Withholding', 'الخصم والإضافة')}</th><th style={{ width: 120 }} title={t('Table/entertainment/stamp, etc. -- flat %, confirm with the tax advisor before relying on this for excise', 'جدول/ملاهي/دمغة وغيرها -- نسبة ثابتة، تأكد مع المستشار الضريبي قبل الاعتماد عليها لضريبة الاستهلاك')}>{t('Other tax', 'ضريبة أخرى')}</th><th style={{ width: 100 }}>{t('Cost center', 'مركز التكلفة')}</th><th style={{ width: 100 }}>{t('Project', 'المشروع')}</th><th className="num">{t('Subtotal', 'الإجمالي الفرعي')}</th><th /></tr></thead>
+          <thead><tr><th style={{ width: '15%' }}>{t('Product', 'المنتج')}</th><th>{t('Description', 'الوصف')}</th><th style={{ width: '15%' }}>{t('Account', 'الحساب')}</th><th className="num" style={{ width: 75 }}>{t('Qty', 'الكمية')}</th><th className="num" style={{ width: 100 }}>{t('Unit price', 'سعر الوحدة')}</th><th className="num" style={{ width: 65 }}>{t('Disc %', 'الخصم %')}</th><th style={{ width: 120 }} title={t('Required on every line -- use the zero-rated/exempt code if no VAT applies', 'مطلوب في كل سطر -- استخدم كود الصفر/المعفى إذا لم تنطبق ضريبة قيمة مضافة')}>{t('VAT *', 'ض.ق.م *')}</th><th style={{ width: 120 }}>{t('Withholding', 'الخصم والإضافة')}</th><th style={{ width: 120 }} title={t('Table/entertainment/stamp, etc. -- flat %, confirm with the tax advisor before relying on this for excise', 'جدول/ملاهي/دمغة وغيرها -- نسبة ثابتة، تأكد مع المستشار الضريبي قبل الاعتماد عليها لضريبة الاستهلاك')}>{t('Other tax', 'ضريبة أخرى')}</th><th style={{ width: 100 }}>{t('Cost center', 'مركز التكلفة')}</th><th style={{ width: 100 }}>{t('Project', 'المشروع')}</th><th style={{ width: 100 }}>{t('Sector', 'القطاع')}</th><th className="num">{t('Subtotal', 'الإجمالي الفرعي')}</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}>
               <td><ProductSelect value={l.product} onChange={(v) => pickProduct(i, v)} disabled={!editable || !!l.purchase_line || !!l.sales_line}
@@ -177,13 +177,14 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
               <td><OtherTaxSelect scope={cfg.scope} value={l.other_tax} onChange={(v) => setLine(i, { other_tax: v })} disabled={!editable} /></td>
               <td><CostCenterSelect value={l.cost_center} onChange={(v) => setLine(i, { cost_center: v })} disabled={!editable} /></td>
               <td><ProjectSelect value={l.project} onChange={(v) => setLine(i, { project: v })} disabled={!editable} /></td>
+              <td><SectorSelect value={l.sector} onChange={(v) => setLine(i, { sector: v })} disabled={!editable} /></td>
               <td className="num">{money(calc(l).sub)}</td>
               <td>{editable && <button className="sm ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>}</td>
             </tr>))}
           </tbody>
         </table></div>
         <div className="balance-bar">
-          {editable && <button className="sm" style={{ marginInlineEnd: 'auto' }} onClick={() => setLines([...lines, { product: null, description: '', account: null, quantity: '1', unit_price: '0', discount_pct: '0', tax: null, withholding_tax: partnerWht, other_tax: null, cost_center: null, project: null }])}>{t('+ Add line', '+ إضافة سطر')}</button>}
+          {editable && <button className="sm" style={{ marginInlineEnd: 'auto' }} onClick={() => setLines([...lines, { product: null, description: '', account: null, quantity: '1', unit_price: '0', discount_pct: '0', tax: null, withholding_tax: partnerWht, other_tax: null, cost_center: null, project: null, sector: null }])}>{t('+ Add line', '+ إضافة سطر')}</button>}
           <span>{t('Untaxed', 'غير خاضع')} <b>{money(totals.sub)}</b></span><span>{t('VAT', 'ض.ق.م')} <b>{money(totals.tax)}</b></span>
           {totals.other > 0 && <span>{t('Other tax', 'ضريبة أخرى')} <b>{money(totals.other)}</b></span>}
           {totals.wht > 0 && <span>{t('Withholding', 'الخصم والإضافة')} <b>({money(totals.wht)})</b></span>}

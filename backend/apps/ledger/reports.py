@@ -242,6 +242,8 @@ CF_LABELS = {
     "non_current_liability": "Proceeds / (repayment) of long-term borrowings",
     "equity": "Capital contributed / (withdrawn)",
     "retained_earnings": "Dividends and other movements in retained earnings",
+    "deferred_income": "Increase / (decrease) in deferred income",
+    "deferred_tax_asset": "(Increase) / decrease in deferred tax asset",
 }
 # CF_LABELS is keyed by account_type, which is too coarse once a specific account's section is
 # overridden via Account.cash_flow_category (e.g. coa.py's CF() flag) rather than taken from its

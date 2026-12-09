@@ -227,8 +227,8 @@ class JournalLineSerializer(CompanyScopedSerializer):
     class Meta:
         model = JournalLine
         fields = ["id", "sequence", "account", "account_code", "account_name", "partner", "partner_name",
-                  "description", "debit", "credit", "currency", "amount_currency", "cost_center", "project", "tax",
-                  "tax_base", "due_date"]
+                  "description", "debit", "credit", "currency", "amount_currency", "cost_center", "project",
+                  "sector", "tax", "tax_base", "due_date"]
         read_only_fields = ["sequence", "currency", "amount_currency", "tax_base"]
 
 

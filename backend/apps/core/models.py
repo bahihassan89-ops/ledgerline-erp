@@ -253,6 +253,25 @@ class Project(CompanyScoped):
         return f"{self.code} {self.name}"
 
 
+class Sector(CompanyScoped):
+    """Analytic dimension: industry/business segment, independent of CostCenter (department/branch)
+    and Project (contract) -- lets a diversified company tag postings by segment for segment
+    reporting (e.g. retail vs. manufacturing), per the FC's original chart-of-accounts comment
+    listing "company, sector, branch, project, product, intercompany partner" as the full set of
+    analytic dimensions. Exact shape of Project -- same optionality and the same lack of a
+    hierarchy (segments don't nest the way cost centers can)."""
+    code = models.CharField(max_length=20)
+    name = models.CharField(max_length=120)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = [("company", "code")]
+        ordering = ["code"]
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
+
 class Branch(CompanyScoped):
     """A physical/legal branch of a company. Every posted journal entry belongs to exactly one
     branch (see JournalEntry.branch); branch-level reports (trial balance, income statement,

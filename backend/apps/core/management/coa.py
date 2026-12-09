@@ -88,6 +88,9 @@ CHART = [
                 ("120502", "Accumulated Amortisation — Right-of-Use Assets",
                  "مجمع استهلاك حق استخدام الأصول المستأجرة", "accumulated_depreciation"),
             ]),
+            ("1206", "Other Non-Current Assets", "أصول غير متداولة أخرى", "group", [
+                ("120601", "Deferred Tax Asset", "أصول ضريبية مؤجلة", "deferred_tax_asset"),
+            ]),
         ]),
     ]),
     ("2", "Liabilities", "الالتزامات", "group", "liability", [
@@ -129,6 +132,7 @@ CHART = [
                 ("220102", "End-of-Service Benefits Provision", "مخصص مكافأة نهاية الخدمة", "non_current_liability"),
                 ("220103", "Deferred Tax Liability", "التزامات ضريبية مؤجلة", "non_current_liability"),
                 ("220104", "Lease Liabilities", "التزامات عقود الإيجار", "non_current_liability"),
+                ("220105", "Deferred Income", "إيرادات مؤجلة غير متداولة", "deferred_income"),
             ]),
         ]),
     ]),

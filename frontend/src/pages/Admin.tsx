@@ -119,11 +119,12 @@ export function Settings() {
   return (
     <>
       <PageHead title={t('Accounting Setup', 'إعدادات الحسابات')} />
-      <Tabs tabs={[['company', t('Company', 'الشركة')], ['defaults', t('Default accounts', 'الحسابات الافتراضية')], ['journals', t('Journals', 'دفاتر اليومية')], ['taxes', t('Taxes', 'الضرائب')], ['rates', t('Exchange rates', 'أسعار الصرف')], ['rules', t('Approval rules', 'قواعد الاعتماد')], ['cc', t('Cost centers', 'مراكز التكلفة')], ['proj', t('Projects', 'المشاريع')]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['company', t('Company', 'الشركة')], ['defaults', t('Default accounts', 'الحسابات الافتراضية')], ['journals', t('Journals', 'دفاتر اليومية')], ['taxes', t('Taxes', 'الضرائب')], ['rates', t('Exchange rates', 'أسعار الصرف')], ['rules', t('Approval rules', 'قواعد الاعتماد')], ['cc', t('Cost centers', 'مراكز التكلفة')], ['proj', t('Projects', 'المشاريع')], ['sector', t('Sectors', 'القطاعات')]]} value={tab} onChange={setTab} />
       {tab === 'company' && <CompanyTab />}{tab === 'defaults' && <DefaultsTab />}{tab === 'journals' && <SimpleCrud path="/journals/" title={t('Journal', 'دفتر')} fields={JOURNAL_FIELDS} />}
       {tab === 'taxes' && <SimpleCrud path="/taxes/" title={t('Tax', 'ضريبة')} fields={TAX_FIELDS} />}{tab === 'rates' && <SimpleCrud path="/exchange-rates/" title={t('Exchange rate', 'سعر صرف')} fields={RATE_FIELDS} />}
       {tab === 'rules' && <SimpleCrud path="/approval-rules/" title={t('Approval rule', 'قاعدة اعتماد')} fields={RULE_FIELDS} />}{tab === 'cc' && <SimpleCrud path="/cost-centers/" title={t('Cost center', 'مركز تكلفة')} fields={[{ k: 'code', l: 'Code', ar: 'الرمز' }, { k: 'name', l: 'Name', ar: 'الاسم' }, { k: 'active', l: 'Active', ar: 'نشط', ty: 'bool' }]} />}
       {tab === 'proj' && <SimpleCrud path="/projects/" title={t('Project', 'مشروع')} fields={[{ k: 'code', l: 'Code', ar: 'الرمز' }, { k: 'name', l: 'Name', ar: 'الاسم' }, { k: 'active', l: 'Active', ar: 'نشط', ty: 'bool' }]} />}
+      {tab === 'sector' && <SimpleCrud path="/sectors/" title={t('Sector', 'قطاع')} fields={[{ k: 'code', l: 'Code', ar: 'الرمز' }, { k: 'name', l: 'Name', ar: 'الاسم' }, { k: 'active', l: 'Active', ar: 'نشط', ty: 'bool' }]} />}
     </>
   )
 }

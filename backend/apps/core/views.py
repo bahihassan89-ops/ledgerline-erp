@@ -28,7 +28,7 @@ from .audit import record as audit_record
 from .exceptions import BusinessError
 from .models import (AuditLog, Branch, Company, CompanyDeactivationRequest, CompanyModule,
                      CompanySettingsChangeRequest, CompanyState, CostCenter, Currency, ExchangeRate,
-                     Notification, Project, PushSubscription)
+                     Notification, Project, PushSubscription, Sector)
 from .modules import MODULE_REGISTRY
 from .serializers import (AuditLogSerializer, B2CEreceiptStatusSerializer, BranchSerializer,
                           CompanyDeactivationRequestSerializer, CompanyDraftCreateSerializer,
@@ -36,7 +36,7 @@ from .serializers import (AuditLogSerializer, B2CEreceiptStatusSerializer, Branc
                           CompanySerializer, CompanySettingsChangeRequestSerializer, CostCenterSerializer,
                           CurrencySerializer, DecideDeactivationSerializer, ExchangeRateSerializer,
                           NotificationSerializer, ProjectSerializer, PushSubscriptionSerializer,
-                          RejectCompanySerializer, RequestDeactivationSerializer)
+                          RejectCompanySerializer, RequestDeactivationSerializer, SectorSerializer)
 
 
 class CurrencyViewSet(viewsets.ModelViewSet):
@@ -140,6 +140,14 @@ class ProjectViewSet(CompanyViewSet):
     queryset = Project.objects.all()
     serializer_class = ProjectSerializer
     perms = {"list": "ledger.account.view", "*": "core.project.manage"}
+    search_fields = ["code", "name"]
+    pagination_class = None
+
+
+class SectorViewSet(CompanyViewSet):
+    queryset = Sector.objects.all()
+    serializer_class = SectorSerializer
+    perms = {"list": "ledger.account.view", "*": "core.sector.manage"}
     search_fields = ["code", "name"]
     pagination_class = None
 

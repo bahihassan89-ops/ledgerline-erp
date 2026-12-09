@@ -69,5 +69,7 @@ export const CostCenterSelect = (p: P) =>
   <SimpleSelect {...p} path="/cost-centers/" labelOf={(x) => `${x.code} ${x.name}`} />
 export const ProjectSelect = (p: P) =>
   <SimpleSelect {...p} path="/projects/" labelOf={(x) => `${x.code} ${x.name}`} />
+export const SectorSelect = (p: P) =>
+  <SimpleSelect {...p} path="/sectors/" labelOf={(x) => `${x.code} ${x.name}`} />
 export const CompanySelect = (p: P) =>
   <SimpleSelect {...p} path="/companies/" labelOf={(c) => `${c.code} · ${c.name}`} />

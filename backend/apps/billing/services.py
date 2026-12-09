@@ -174,7 +174,8 @@ def post_invoice(inv, user):
     for ln in lines:
         d, c = dc(ln.subtotal)
         spec = gl.LineSpec(account=ln.account, debit=c, credit=d, product=ln.product, quantity=ln.quantity,
-                           description=ln.description, cost_center=ln.cost_center, project=ln.project, tax=ln.tax,
+                           description=ln.description, cost_center=ln.cost_center, project=ln.project,
+                           sector=ln.sector, tax=ln.tax,
                            partner=p if ln.account.reconcilable else None)
         specs.append(spec)
         if ln.tax:
@@ -487,7 +488,7 @@ def create_refund(inv, user, lines=None, reason_code="", reason="", return_to_st
                                    account=ln.account, quantity=ln.quantity, unit_price=ln.unit_price,
                                    discount_pct=ln.discount_pct, tax=ln.tax, withholding_tax=ln.withholding_tax,
                                    other_tax=ln.other_tax, cost_center=ln.cost_center, project=ln.project,
-                                   sales_line=ln.sales_line,
+                                   sector=ln.sector, sales_line=ln.sales_line,
                                    purchase_line=ln.purchase_line)
     recompute(refund)
     audit.record("create_refund", refund, {"origin": inv.number})

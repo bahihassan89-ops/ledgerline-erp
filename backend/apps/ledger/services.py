@@ -42,6 +42,7 @@ class LineSpec:
     description: str = ""
     cost_center: object = None
     project: object = None
+    sector: object = None
     tax: object = None
     tax_base: Decimal = ZERO
     product: object = None
@@ -394,7 +395,7 @@ def _write_lines(entry, lines):
         objs.append(JournalLine(
             entry=entry, company=company, sequence=i, account=s.account, partner=s.partner,
             description=(s.description or "")[:255], debit=debit, credit=credit, currency_id=entry.currency_id,
-            amount_currency=amount_currency, cost_center=s.cost_center, project=s.project, tax=s.tax,
+            amount_currency=amount_currency, cost_center=s.cost_center, project=s.project, sector=s.sector, tax=s.tax,
             tax_base=D(s.tax_base),
             product=s.product, quantity=D(s.quantity), due_date=s.due_date, date=entry.date,
             account_type=s.account.account_type, branch_id=entry.branch_id,
@@ -502,7 +503,7 @@ def reverse_entry(entry, user, on_date=None, reason="", *, allow_source=False) -
     on_date = on_date or entry.date
     specs = [LineSpec(account=ln.account, debit=ln.credit, credit=ln.debit, amount_currency=-ln.amount_currency,
                       partner=ln.partner, description=ln.description, cost_center=ln.cost_center,
-                      project=ln.project, tax=ln.tax,
+                      project=ln.project, sector=ln.sector, tax=ln.tax,
                       tax_base=-ln.tax_base, product=ln.product, quantity=ln.quantity, due_date=ln.due_date)
              for ln in entry.lines.select_related("account", "partner")]
     rev = create_entry(entry.company, entry.journal, on_date, specs, user=user,

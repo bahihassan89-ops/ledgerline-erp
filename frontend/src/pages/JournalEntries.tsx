@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Attachments from '../components/Attachments'
-import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, PartnerSelect, ProjectSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, PartnerSelect, ProjectSelect, SectorSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { del, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -50,8 +50,8 @@ export default function JournalEntries() {
   )
 }
 
-type Line = { account: number | null; partner: number | null; description: string; debit: string; credit: string; cost_center: number | null; project: number | null }
-const blank = (): Line => ({ account: null, partner: null, description: '', debit: '', credit: '', cost_center: null, project: null })
+type Line = { account: number | null; partner: number | null; description: string; debit: string; credit: string; cost_center: number | null; project: number | null; sector: number | null }
+const blank = (): Line => ({ account: null, partner: null, description: '', debit: '', credit: '', cost_center: null, project: null, sector: null })
 
 export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose: () => void; onChanged: () => void }) {
   const { can, company } = useAuth()
@@ -59,7 +59,7 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
   const [e, setE] = useState<any>(entry)
   const editable = !e || (e.state === 'draft' && !e.source_type)
   const [h, setH] = useState<any>(() => ({ journal: e?.journal ?? null, date: e?.date ?? today(), reference: e?.reference ?? '', narration: e?.narration ?? '', currency: e?.currency ?? company?.base_currency, rate: e && e.currency !== company?.base_currency ? e.rate : '', auto_reverse_date: e?.auto_reverse_date ?? null }))
-  const [lines, setLines] = useState<Line[]>(() => e ? e.lines.map((l: any) => ({ account: l.account, partner: l.partner, description: l.description, cost_center: l.cost_center, project: l.project,
+  const [lines, setLines] = useState<Line[]>(() => e ? e.lines.map((l: any) => ({ account: l.account, partner: l.partner, description: l.description, cost_center: l.cost_center, project: l.project, sector: l.sector,
     debit: num(l.debit) ? String(num(e.currency === company?.base_currency ? l.debit : l.amount_currency)) : '', credit: num(l.credit) ? String(Math.abs(num(e.currency === company?.base_currency ? l.credit : l.amount_currency))) : '' })) : [blank(), blank()])
   const accounts = useOptions<any>('/accounts/')
   const accById = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a])), [accounts])
@@ -116,7 +116,7 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
       <div className="card">
         <div className="table-wrap">
           <table className="data lines">
-            <thead><tr><th style={{ width: '26%' }}>{t('Account', 'الحساب')}</th><th>{t('Partner', 'الطرف')}</th><th>{t('Description', 'الوصف')}</th><th>{t('Cost center', 'مركز التكلفة')}</th><th>{t('Project', 'المشروع')}</th><th className="num">{t('Debit', 'مدين')}</th><th className="num">{t('Credit', 'دائن')}</th><th /></tr></thead>
+            <thead><tr><th style={{ width: '26%' }}>{t('Account', 'الحساب')}</th><th>{t('Partner', 'الطرف')}</th><th>{t('Description', 'الوصف')}</th><th>{t('Cost center', 'مركز التكلفة')}</th><th>{t('Project', 'المشروع')}</th><th>{t('Sector', 'القطاع')}</th><th className="num">{t('Debit', 'مدين')}</th><th className="num">{t('Credit', 'دائن')}</th><th /></tr></thead>
             <tbody>{lines.map((l, i) => {
               const a = l.account ? accById[l.account] : null
               return (
@@ -126,6 +126,7 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
                   <td><input value={l.description} onChange={(ev) => setLine(i, 'description', ev.target.value)} disabled={!editable} /></td>
                   <td><CostCenterSelect value={l.cost_center} onChange={(v) => setLine(i, 'cost_center', v)} disabled={!editable} /></td>
                   <td><ProjectSelect value={l.project} onChange={(v) => setLine(i, 'project', v)} disabled={!editable} /></td>
+                  <td><SectorSelect value={l.sector} onChange={(v) => setLine(i, 'sector', v)} disabled={!editable} /></td>
                   <td className="num"><input className="num" inputMode="decimal" value={l.debit} onChange={(ev) => setLine(i, 'debit', ev.target.value.replace(/[^\d.]/g, ''))} disabled={!editable} /></td>
                   <td className="num"><input className="num" inputMode="decimal" value={l.credit} onChange={(ev) => setLine(i, 'credit', ev.target.value.replace(/[^\d.]/g, ''))} disabled={!editable} /></td>
                   <td>{editable && lines.length > 2 && <button className="sm ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={t('Remove line', 'حذف السطر')}>✕</button>}</td>
