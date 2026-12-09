@@ -3,7 +3,7 @@ import { AccountSelect, PartnerSelect, ProductSelect, SimpleSelect, TaxSelect, W
 import { DataTable, Export, Field, Modal, PageHead, Tabs, useAction, useToast } from '../components/ui'
 import { patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { fmtDate, label, money, num, qty, today } from '../lib/format'
+import { fmtDate, label, money, num, qty, today, yearStart } from '../lib/format'
 import { invalidateOptions, useFetch } from '../lib/hooks'
 import { useLang } from '../lib/i18n'
 
@@ -92,9 +92,12 @@ export function Stock() {
   const moves = useFetch<any>('/stock-moves/', { page_size: 200 })
   const warehouses = useFetch<any>('/warehouses/')
   const consignment = useFetch<any>('/reports/consignment-stock/')
+  const [stmtFrom, setStmtFrom] = useState(yearStart())
+  const [stmtTo, setStmtTo] = useState(today())
+  const statement = useFetch<any>('/reports/consignment-statement/', { date_from: stmtFrom, date_to: stmtTo })
   const [op, setOp] = useState<string | null>(null)
   const [whEdit, setWhEdit] = useState<any>(null)
-  const reload = () => { levels.reload(); moves.reload(); warehouses.reload(); consignment.reload() }
+  const reload = () => { levels.reload(); moves.reload(); warehouses.reload(); consignment.reload(); statement.reload() }
   return (
     <>
       <PageHead title={t('Stock & Moves', 'المخزون والحركات')} sub={t('Every movement posts to the general ledger at cost.', 'تُرحَّل كل حركة إلى الأستاذ العام بالتكلفة.')}
@@ -125,6 +128,25 @@ export function Stock() {
             { key: 'warehouse', title: t('Warehouse', 'المستودع') }, { key: 'direction', title: t('Direction', 'الاتجاه'), render: (r) => lang === 'ar' ? (DIRECTION_AR[r.direction] ?? label(r.direction)) : label(r.direction) },
             { key: 'partner', title: t('Partner', 'الطرف') }, { key: 'product', title: t('SKU', 'الرمز') }, { key: 'product_name', title: t('Product', 'المنتج') },
             { key: 'quantity', title: t('Qty on hand', 'الكمية المتاحة'), num: true, render: (r) => qty(r.quantity) }]} />
+
+          <h3 style={{ marginTop: 24 }}>{t('Reconciliation statement', 'كشف التسوية الدورية')}</h3>
+          <p className="muted">{t('Opening balance, what moved in/out, and the resulting closing balance for each consignment warehouse over the period.', 'الرصيد الافتتاحي، ما تحرك وارداً/صادراً، والرصيد الختامي الناتج لكل مستودع أمانة خلال الفترة.')}</p>
+          <div className="toolbar">
+            <label className="row">{t('From', 'من')} <input type="date" value={stmtFrom} onChange={(e) => setStmtFrom(e.target.value)} /></label>
+            <label className="row">{t('To', 'إلى')} <input type="date" value={stmtTo} onChange={(e) => setStmtTo(e.target.value)} /></label>
+            <span style={{ flex: 1 }} /><Export name="consignment-statement" rows={statement.data || []} cols={[
+              { key: 'warehouse', title: t('Warehouse', 'المستودع') }, { key: 'direction', title: t('Direction', 'الاتجاه') }, { key: 'partner', title: t('Partner', 'الطرف') },
+              { key: 'product', title: t('SKU', 'الرمز') }, { key: 'product_name', title: t('Product', 'المنتج') }, { key: 'opening_qty', title: t('Opening', 'افتتاحي') },
+              { key: 'received_qty', title: t('Received', 'وارد') }, { key: 'returned_or_sold_qty', title: t('Returned/sold', 'مرتجع/مباع') }, { key: 'closing_qty', title: t('Closing', 'ختامي') }]} />
+          </div>
+          {statement.error && <div className="alert bad">{statement.error}</div>}
+          <DataTable rows={statement.data} cols={[
+            { key: 'warehouse', title: t('Warehouse', 'المستودع') }, { key: 'direction', title: t('Direction', 'الاتجاه'), render: (r) => lang === 'ar' ? (DIRECTION_AR[r.direction] ?? label(r.direction)) : label(r.direction) },
+            { key: 'partner', title: t('Partner', 'الطرف') }, { key: 'product', title: t('SKU', 'الرمز') }, { key: 'product_name', title: t('Product', 'المنتج') },
+            { key: 'opening_qty', title: t('Opening', 'افتتاحي'), num: true, render: (r) => qty(r.opening_qty) },
+            { key: 'received_qty', title: t('Received', 'وارد'), num: true, render: (r) => qty(r.received_qty) },
+            { key: 'returned_or_sold_qty', title: t('Returned/sold', 'مرتجع/مباع'), num: true, render: (r) => qty(r.returned_or_sold_qty) },
+            { key: 'closing_qty', title: t('Closing', 'ختامي'), num: true, render: (r) => qty(r.closing_qty) }]} />
         </>}
       </div>
       {op && <StockOp op={op} onClose={() => setOp(null)} onDone={() => { setOp(null); reload() }} />}

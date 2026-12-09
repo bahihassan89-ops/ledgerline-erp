@@ -8,7 +8,7 @@ moves on the same product are serialized and costs stay correct.
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Sum
 
 from apps.core import audit
 from apps.core.exceptions import BusinessError
@@ -411,6 +411,45 @@ def consignment_register(company, direction=None):
             rows.append({"warehouse": wh.code, "direction": wh.consignment_direction,
                         "partner": wh.consignment_partner.name if wh.consignment_partner_id else None,
                         "product": q.product.sku, "product_name": q.product.name, "quantity": str(q.quantity)})
+    return rows
+
+
+def consignment_statement(company, date_from, date_to, direction=None, warehouse=None):
+    """Periodic reconciliation statement: for each consignment warehouse (optionally filtered by
+    direction/warehouse), per product, the opening balance (as of the day before date_from),
+    what moved in during the period, what moved out (sold or returned), and the resulting closing
+    balance (as of date_to). Unlike consignment_register (a live snapshot of StockQuant "now"),
+    this replays StockMove history so it can report truthfully for a past period. 'in' rows only
+    ever see CONSIGN_IN/CONSIGN_OUT moves (quantity-only -- we never own this stock); 'out' rows
+    see whatever ordinary move types applied to that warehouse (TRANSFER_IN on arrival, DELIVERY
+    on sale, etc.) -- INBOUND (the move-type set, not a flag on the move) is what tells the two
+    directions apart, so the same query works for both."""
+    from .models import Product, Warehouse
+    warehouses = Warehouse.objects.filter(company=company, is_consignment=True)
+    if direction:
+        warehouses = warehouses.filter(consignment_direction=direction)
+    if warehouse:
+        warehouses = warehouses.filter(pk=warehouse)
+    rows = []
+    for wh in warehouses.select_related("consignment_partner"):
+        product_ids = (StockMove.objects.filter(company=company, warehouse=wh)
+                       .values_list("product_id", flat=True).distinct())
+        for p in Product.objects.filter(pk__in=product_ids).order_by("sku"):
+            moves = StockMove.objects.filter(company=company, warehouse=wh, product=p)
+            before = moves.filter(date__lt=date_from)
+            opening = ((before.filter(move_type__in=INBOUND).aggregate(s=Sum("quantity"))["s"] or ZERO) -
+                      (before.exclude(move_type__in=INBOUND).aggregate(s=Sum("quantity"))["s"] or ZERO))
+            period = moves.filter(date__gte=date_from, date__lte=date_to)
+            received = period.filter(move_type__in=INBOUND).aggregate(s=Sum("quantity"))["s"] or ZERO
+            out_qty = period.exclude(move_type__in=INBOUND).aggregate(s=Sum("quantity"))["s"] or ZERO
+            closing = opening + received - out_qty
+            if not (opening or received or out_qty or closing):
+                continue
+            rows.append({"warehouse": wh.code, "direction": wh.consignment_direction,
+                        "partner": wh.consignment_partner.name if wh.consignment_partner_id else None,
+                        "product": p.sku, "product_name": p.name,
+                        "opening_qty": str(opening), "received_qty": str(received),
+                        "returned_or_sold_qty": str(out_qty), "closing_qty": str(closing)})
     return rows
 
 

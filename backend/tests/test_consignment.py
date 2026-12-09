@@ -116,6 +116,77 @@ def test_consignment_register_lists_in_and_out_separately(env):
     assert {r["warehouse"] for r in only_out} == {"COUT3"}
 
 
+# ---------------------------------------------------------------- periodic reconciliation statement
+
+def test_consignment_statement_in_direction_opening_received_sold_closing(env):
+    cons_in = make_cons_warehouse(env, "CIN8", ConsignmentDirection.IN, partner=env.customer)
+    stock.consignment_receive(env.c, env.fifo_prod, cons_in, 20, env.d(5, 1), env.cfo)  # before the window
+    stock.consignment_return(env.c, env.fifo_prod, cons_in, 4, env.d(5, 5), env.cfo)    # before the window
+    stock.consignment_receive(env.c, env.fifo_prod, cons_in, 10, env.d(5, 10), env.cfo)  # within the window
+    stock.consignment_return(env.c, env.fifo_prod, cons_in, 6, env.d(5, 12), env.cfo)    # within the window
+
+    rows = stock.consignment_statement(env.c, env.d(5, 8), env.d(5, 15))
+    row = next(r for r in rows if r["warehouse"] == "CIN8")
+    assert row["opening_qty"] == "16.0000"
+    assert row["received_qty"] == "10.0000"
+    assert row["returned_or_sold_qty"] == "6.0000"
+    assert row["closing_qty"] == "20.0000"
+
+
+def test_consignment_statement_out_direction_uses_ordinary_move_types(env):
+    # 'out' warehouses never see CONSIGN_IN/CONSIGN_OUT -- they use the ordinary TRANSFER_IN/
+    # TRANSFER_OUT move types, since we still own the stock. The statement has to tell inbound
+    # from outbound via MoveType.INBOUND, not a hardcoded consignment move-type pair.
+    cons_out = make_cons_warehouse(env, "COUT4", ConsignmentDirection.OUT, partner=env.customer)
+    receive_main(env, env.fifo_prod, 10, D("5"))
+    stock.transfer(env.c, env.fifo_prod, env.wh, cons_out, 6, env.d(5, 1), env.cfo)   # before: +6
+    stock.transfer(env.c, env.fifo_prod, cons_out, env.wh, 2, env.d(5, 5), env.cfo)   # before: -2 (opening 4)
+    stock.transfer(env.c, env.fifo_prod, env.wh, cons_out, 3, env.d(5, 10), env.cfo)  # within: +3
+    stock.transfer(env.c, env.fifo_prod, cons_out, env.wh, 1, env.d(5, 12), env.cfo)  # within: -1
+
+    rows = stock.consignment_statement(env.c, env.d(5, 8), env.d(5, 15), direction="out")
+    row = next(r for r in rows if r["warehouse"] == "COUT4")
+    assert row["opening_qty"] == "4.0000"
+    assert row["received_qty"] == "3.0000"
+    assert row["returned_or_sold_qty"] == "1.0000"
+    assert row["closing_qty"] == "6.0000"
+
+
+def test_consignment_statement_filters_by_direction_and_warehouse(env):
+    cons_in = make_cons_warehouse(env, "CIN9", ConsignmentDirection.IN, partner=env.vendor)
+    cons_out = make_cons_warehouse(env, "COUT5", ConsignmentDirection.OUT, partner=env.customer)
+    receive_main(env, env.fifo_prod, 10, D("5"))
+    stock.transfer(env.c, env.fifo_prod, env.wh, cons_out, 3, env.d(5, 1), env.cfo)
+    stock.consignment_receive(env.c, env.avg_prod, cons_in, 7, env.d(5, 1), env.cfo)
+
+    only_in = stock.consignment_statement(env.c, env.d(5, 1), env.d(5, 31), direction="in")
+    assert {r["warehouse"] for r in only_in} == {"CIN9"}
+    only_out = stock.consignment_statement(env.c, env.d(5, 1), env.d(5, 31), direction="out")
+    assert {r["warehouse"] for r in only_out} == {"COUT5"}
+    only_cin9 = stock.consignment_statement(env.c, env.d(5, 1), env.d(5, 31), warehouse=cons_in.pk)
+    assert {r["warehouse"] for r in only_cin9} == {"CIN9"}
+
+
+def test_consignment_statement_excludes_products_fully_cleared_before_the_window(env):
+    cons_in = make_cons_warehouse(env, "CIN10", ConsignmentDirection.IN, partner=env.customer)
+    stock.consignment_receive(env.c, env.fifo_prod, cons_in, 5, env.d(5, 1), env.cfo)
+    stock.consignment_return(env.c, env.fifo_prod, cons_in, 5, env.d(5, 2), env.cfo)  # net 0 before the window
+
+    rows = stock.consignment_statement(env.c, env.d(5, 10), env.d(5, 20))
+    assert rows == []
+
+
+def test_api_consignment_statement_report(api, env):
+    cons_in = make_cons_warehouse(env, "CIN11", ConsignmentDirection.IN, partner=env.customer)
+    stock.consignment_receive(env.c, env.fifo_prod, cons_in, 8, env.d(5, 1), env.cfo)
+
+    r = api(env.cfo).get("/api/reports/consignment-statement/",
+                        {"date_from": str(env.d(5, 1)), "date_to": str(env.d(5, 31))})
+    assert r.status_code == 200
+    row = next(x for x in r.data if x["warehouse"] == "CIN11")
+    assert row["received_qty"] == "8.0000" and row["closing_qty"] == "8.0000"
+
+
 # ---------------------------------------------------------------- API
 
 def test_api_consignment_receive_and_return(api, env):

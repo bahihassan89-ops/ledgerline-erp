@@ -411,6 +411,11 @@ class ReportView(APIView):
             require(request, "inventory.stock.view")
             from apps.inventory.services import consignment_register
             return Response(consignment_register(company, q.get("direction")))
+        if name == "consignment-statement":
+            require(request, "inventory.stock.view")
+            from apps.inventory.services import consignment_statement
+            warehouse_id = int(q["warehouse"]) if q.get("warehouse", "").isdigit() else None
+            return Response(consignment_statement(company, dfrom, dto, q.get("direction"), warehouse_id))
         if name == "liquidity":
             horizon = int(q["horizon_days"]) if q.get("horizon_days", "").isdigit() else 30
             return Response(reports.liquidity_view(company, parse_date(q.get("as_of"), today, "as_of"), horizon))
