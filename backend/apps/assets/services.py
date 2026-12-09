@@ -661,8 +661,8 @@ def terminate_lease(lease, on_date, user, penalty=ZERO, penalty_account=None, re
     asset you write off is a gain, the reverse a loss. An optional cash penalty paid to the lessor
     (or received, if negative) further reduces/increases that result.
 
-    Modifications -- a rate/term change on a lease that keeps running -- are a different, harder
-    problem (liability/ROU remeasurement) and stay out of scope; see Lease's docstring."""
+    A rate/term/payment change on a lease that keeps running is modify_lease(), not this function --
+    see its docstring. This function is specifically for ending the lease altogether."""
     lease = Lease.objects.select_for_update().select_related("category", "lessor", "company").get(pk=lease.pk)
     if lease.state != LeaseState.RUNNING:
         raise BusinessError("Only a running lease can be terminated.", "invalid_state")
@@ -711,6 +711,132 @@ def terminate_lease(lease, on_date, user, penalty=ZERO, penalty_account=None, re
                               "updated_at"])
     audit.record("terminate_lease", lease, {"rou_nbv": str(rou_nbv), "liability_outstanding":
                  str(liability_outstanding), "penalty": str(penalty), "result": str(result), "entry": entry.number})
+    return lease
+
+
+@transaction.atomic
+def modify_lease(lease, on_date, user, new_remaining_months, new_discount_rate_annual_pct=None,
+                 new_payment_amount=None, reason=""):
+    """Remeasure a running lease's liability and ROU asset at a new discount rate, remaining term
+    and/or payment amount, without ending it -- a rate renegotiation or a term extension, not a
+    change in the *scope* of the underlying right of use (see Lease's docstring for that
+    distinction; a scope change needs a different, proportionate-derecognition treatment this pass
+    doesn't build -- terminate and re-enter instead). Mirrors terminate_lease's shape: catch
+    amortization up to `on_date` first, then work from the resulting balances.
+
+    IFRS 16-style mechanics, simplified to match this codebase's existing lease math (simple
+    nominal-rate proportioning, straight-line ROU amortization):
+    1. The new liability is the PV of the remaining payments at the new rate/payment/term. The
+       lease liability account moves by `delta` = new liability − liability outstanding now.
+    2. The ROU asset moves by that same `delta`, except it is never allowed to go negative: if
+       `delta` is negative and bigger in magnitude than the ROU asset's own carrying amount, the
+       ROU asset is capped at zero and the uncovered excess is recognised as a gain (reusing
+       AccountingSettings.asset_disposal_gain_account, the same account terminate_lease reuses --
+       there is no symmetric loss case, since an *increase* in the liability always has an asset to
+       absorb it, never an "overflow").
+    3. The remaining schedule is rebuilt from scratch for the new remaining term/rate/payment --
+       NOT via compute_lease_schedule, which always resumes from the last schedule line's own
+       stored balance and so has no way to reflect a remeasurement; this is a fresh,
+       self-contained loop using the same annuity/final-period-plug/cumulative-rounding math.
+
+    `new_remaining_months` is floored to whole payment periods exactly like lease_term_months is
+    at confirm time. payment_frequency_months itself is not modifiable here -- the schedule's date
+    stepping assumes one constant frequency for the life of the lease; a frequency change needs a
+    terminate + re-enter instead, same as a scope change."""
+    lease = Lease.objects.select_for_update().select_related("category", "lessor", "payment_journal",
+                                                              "company").get(pk=lease.pk)
+    if lease.state != LeaseState.RUNNING:
+        raise BusinessError("Only a running lease can be modified.", "invalid_state")
+    company = lease.company
+    freq = lease.payment_frequency_months
+    new_remaining_periods = int(new_remaining_months) // freq
+    if new_remaining_periods <= 0:
+        raise BusinessError("The new remaining term must be at least one full payment period.", "invalid_term")
+    new_rate = D(new_discount_rate_annual_pct) if new_discount_rate_annual_pct is not None \
+        else lease.discount_rate_annual_pct
+    new_payment = D(new_payment_amount) if new_payment_amount is not None else lease.payment_amount
+    if new_rate < 0:
+        raise BusinessError("Discount rate cannot be negative.", "invalid_rate")
+    if new_payment <= 0:
+        raise BusinessError("Payment amount must be positive.", "invalid_payment")
+
+    run_lease_amortization(company, on_date, user)
+    lease.refresh_from_db()
+    if lease.state != LeaseState.RUNNING:
+        raise BusinessError("Nothing left to modify -- this lease is already fully amortized up to this date.",
+                            "nothing_to_modify")
+    # Any period still due after `on_date` never happens under the old terms -- same "delete the
+    # unposted tail" invariant terminate_lease/compute_lease_schedule apply.
+    lease.schedule_lines.filter(Q(posted_rou=False) | Q(posted_liability=False)).delete()
+
+    decimals = company.base_currency.decimals
+    elapsed_periods = lease.schedule_lines.count()
+    new_periodic_rate = new_rate / Decimal(100) * Decimal(freq) / Decimal(12)
+    liability_before = lease.liability_outstanding
+    rou_before = lease.rou_net_book_value
+    liability_after = round_to(_annuity_pv(new_payment, new_periodic_rate, new_remaining_periods), decimals)
+    delta = liability_after - liability_before
+    overflow = rou_before + delta  # negative => the ROU asset would go below zero
+    gain = max(ZERO, -overflow)
+    rou_delta_applied = delta + gain  # == delta unless capped, in which case it exactly zeroes the ROU asset
+
+    cat = lease.category
+    specs = []
+    if delta > 0:
+        specs.append(gl.LineSpec(account=cat.lease_liability_account, credit=delta, partner=lease.lessor,
+                                 description=f"Lease modification {lease.code}"[:255]))
+    elif delta < 0:
+        specs.append(gl.LineSpec(account=cat.lease_liability_account, debit=-delta, partner=lease.lessor,
+                                 description=f"Lease modification {lease.code}"[:255]))
+    if rou_delta_applied > 0:
+        specs.append(gl.LineSpec(account=cat.rou_asset_account, debit=rou_delta_applied,
+                                 description=f"Lease modification {lease.code}"[:255]))
+    elif rou_delta_applied < 0:
+        specs.append(gl.LineSpec(account=cat.rou_asset_account, credit=-rou_delta_applied,
+                                 description=f"Lease modification {lease.code}"[:255]))
+    entry = None
+    if gain:
+        st = gl.settings_for(company)
+        specs.append(gl.LineSpec(account=gl.require_account(st.asset_disposal_gain_account,
+                                                             "gain on lease modification"),
+                                 credit=gain, description=f"Gain on lease modification {lease.code}"[:255]))
+    if specs:
+        entry = gl.create_entry(company, gl.journal_for(company, "general_journal", "general"), on_date, specs,
+                                user=user, reference=f"LEASE-MOD {lease.code}",
+                                narration=reason or f"Modification of lease {lease.code} — {lease.name}",
+                                source=("lease_modification", lease.pk))
+        entry = gl.post_entry(entry, user, allow_control=True)
+
+    rou_after = rou_before + rou_delta_applied
+    balance = liability_after
+    rou_cumulative = ZERO
+    out = []
+    for i in range(new_remaining_periods):
+        d = add_months(lease.commencement_date, (elapsed_periods + i + 1) * freq)
+        interest = round_to(balance * new_periodic_rate, decimals)
+        principal = new_payment - interest
+        if i == new_remaining_periods - 1:
+            principal = balance  # final-period plug, same rationale as compute_lease_schedule's
+            interest = new_payment - principal
+        balance -= principal
+        target = round_to(rou_after * (i + 1) / new_remaining_periods, decimals)
+        rou_amt = target - rou_cumulative
+        rou_cumulative = target
+        out.append(LeaseScheduleLine(lease=lease, date=d, payment_amount=new_payment, interest_amount=interest,
+                                     principal_amount=principal, liability_balance_after=balance,
+                                     rou_amortization_amount=rou_amt))
+    LeaseScheduleLine.objects.bulk_create(out)
+
+    lease.liability_opening += delta
+    lease.rou_asset_cost += rou_delta_applied
+    lease.discount_rate_annual_pct = new_rate
+    lease.payment_amount = new_payment
+    lease.lease_term_months = (elapsed_periods + new_remaining_periods) * freq
+    lease.save(update_fields=["liability_opening", "rou_asset_cost", "discount_rate_annual_pct", "payment_amount",
+                              "lease_term_months", "updated_at"])
+    audit.record("modify_lease", lease, {"on_date": str(on_date), "delta": str(delta), "gain": str(gain),
+                 "new_remaining_months": str(new_remaining_months), "new_discount_rate_annual_pct": str(new_rate),
+                 "new_payment_amount": str(new_payment), "entry": entry.number if entry else None})
     return lease
 
 

@@ -430,3 +430,143 @@ def test_terminate_lease_api_permission(eg):
     r2 = cc.post(f"/api/leases/{lease_id}/terminate/", {"date": term_date}, format="json")
     assert r2.status_code == 200, r2.content
     assert r2.data["state"] == "terminated"
+
+
+# ------------------------------------------------------------------ modify_lease
+
+
+def test_modify_lease_rejects_non_running_state(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    with pytest.raises(BusinessError, match="running lease") as ei:
+        fa.modify_lease(lease, eg.d(2, 28), eg.cfo, new_remaining_months=12)
+    assert ei.value.code == "invalid_state"
+
+
+def test_modify_lease_rejects_once_fully_caught_up(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    dates = list(lease.schedule_lines.order_by("date").values_list("date", flat=True))
+    for y in range(dates[0].year, dates[-1].year + 1):
+        if not FiscalYear.objects.filter(company=eg.c, start_date__year=y).exists():
+            gl.create_fiscal_year(eg.c, y, eg.cfo)
+    with pytest.raises(BusinessError, match="fully amortized") as ei:
+        fa.modify_lease(lease, dates[-1], eg.cfo, new_remaining_months=12)
+    assert ei.value.code == "nothing_to_modify"
+
+
+def test_modify_lease_rejects_non_positive_remaining_term(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    mod_date = lease.schedule_lines.order_by("date").values_list("date", flat=True)[5]
+    with pytest.raises(BusinessError, match="at least one full payment period") as ei:
+        fa.modify_lease(lease, mod_date, eg.cfo, new_remaining_months=0)
+    assert ei.value.code == "invalid_term"
+
+
+def test_modify_lease_catches_up_amortization_to_effective_date_first(eg):
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    mod_date = lease.schedule_lines.order_by("date").values_list("date", flat=True)[5]
+    fa.modify_lease(lease, mod_date, eg.cfo, new_remaining_months=12)
+    caught_up = lease.schedule_lines.filter(date__lte=mod_date)
+    assert caught_up.count() == 6
+    assert all(l.posted_rou and l.posted_liability for l in caught_up)
+
+
+def test_modify_lease_remeasures_liability_and_rou_and_rebuilds_schedule(eg):
+    """A rate + payment renegotiation partway through the lease: the liability is remeasured as
+    the PV of the new remaining payments, the ROU asset absorbs the same delta, and the remaining
+    schedule is rebuilt from scratch at the new terms -- all of it self-consistent with the
+    lease's own liability_opening/rou_asset_cost deltas, not hand-computed independently here."""
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    cat = LeaseCategory.objects.get(company=eg.c, name="Leases")
+    mod_date = lease.schedule_lines.order_by("date").values_list("date", flat=True)[5]
+    fa.run_lease_amortization(eg.c, mod_date, eg.cfo)  # catch up the first 6 periods on its own
+
+    opening_before, cost_before = lease.liability_opening, lease.rou_asset_cost
+
+    modified = fa.modify_lease(lease, mod_date, eg.cfo, new_remaining_months=12,
+                               new_discount_rate_annual_pct="18", new_payment_amount="900",
+                               reason="Renegotiated rate and payment")
+    delta = modified.liability_opening - opening_before
+    rou_delta_applied = modified.rou_asset_cost - cost_before
+    assert delta != D(0)  # the rate+payment change really did move the liability
+
+    remaining = list(modified.schedule_lines.filter(date__gt=mod_date).order_by("date"))
+    assert len(remaining) == 12
+    assert all(l.payment_amount == D(900) for l in remaining)
+    assert remaining[-1].liability_balance_after == D(0)  # final-period plug still zeroes it out
+    assert sum((l.principal_amount for l in remaining), D(0)) == modified.liability_outstanding
+    assert sum((l.rou_amortization_amount for l in remaining), D(0)) == modified.rou_net_book_value
+    assert modified.discount_rate_annual_pct == D("18") and modified.payment_amount == D(900)
+    assert modified.lease_term_months == 18  # 6 elapsed + 12 new remaining
+
+    entry = JournalEntry.objects.get(company=eg.c, source_type="lease_modification", source_id=lease.pk)
+    assert entry.state == "posted"
+    lines = {l.account_id: l for l in entry.lines.all()}
+    if delta > 0:
+        assert lines[cat.lease_liability_account_id].credit == delta
+    else:
+        assert lines[cat.lease_liability_account_id].debit == -delta
+    if rou_delta_applied > 0:
+        assert lines[cat.rou_asset_account_id].debit == rou_delta_applied
+    else:
+        assert lines[cat.rou_asset_account_id].credit == -rou_delta_applied
+    assert lines[cat.lease_liability_account_id].partner_id == eg.vendor.pk
+    assert sum(l.debit for l in entry.lines.all()) == sum(l.credit for l in entry.lines.all())
+    assert AuditLog.objects.filter(company=eg.c, action="modify_lease").exists()
+
+
+def test_modify_lease_caps_rou_at_zero_and_posts_gain_when_liability_drop_exceeds_it(eg):
+    """A drastic rent cut right near the end of the lease: the liability all but disappears while
+    the ROU asset still carries one period's worth of NBV -- the ROU side is capped at zero rather
+    than going negative, and the uncovered excess of the liability decrease lands in P&L as a
+    gain (reusing the same account terminate_lease's gain/loss plug reuses)."""
+    lease = make_lease(eg, term=24, freq=1, rate="12", payment=1000)
+    lease = fa.confirm_lease(lease, eg.cfo)
+    cat = LeaseCategory.objects.get(company=eg.c, name="Leases")
+    dates = list(lease.schedule_lines.order_by("date").values_list("date", flat=True))
+    for y in range(dates[0].year, dates[-1].year + 1):
+        if not FiscalYear.objects.filter(company=eg.c, start_date__year=y).exists():
+            gl.create_fiscal_year(eg.c, y, eg.cfo)
+    fa.run_lease_amortization(eg.c, dates[22], eg.cfo)  # post all but the last period
+    lease.refresh_from_db()
+    rou_before = lease.rou_net_book_value
+    assert rou_before > D(0)
+
+    modified = fa.modify_lease(lease, dates[22], eg.cfo, new_remaining_months=1,
+                               new_payment_amount="0.01", reason="Drastic rent cut")
+    assert modified.rou_net_book_value == D(0)  # written down to exactly zero, never below
+
+    entry = JournalEntry.objects.get(company=eg.c, source_type="lease_modification", source_id=lease.pk)
+    lines = {l.account_id: l for l in entry.lines.all()}
+    st = gl.settings_for(eg.c)
+    assert lines[st.asset_disposal_gain_account_id].credit > D(0)
+    assert lines[cat.rou_asset_account_id].credit == rou_before
+    assert sum(l.debit for l in entry.lines.all()) == sum(l.credit for l in entry.lines.all())
+
+
+def test_modify_lease_api_permission(eg):
+    senior = make_user(eg.c, "eg_lease_mod_senior", "Senior Accountant")
+    controller = make_user(eg.c, "eg_lease_mod_ctrl", "Financial Controller")
+    cat = LeaseCategory.objects.get(company=eg.c, name="Leases")
+    sc, cc = client(eg, senior), client(eg, controller)
+
+    payload = {"code": "ML1", "name": "Modifiable lease", "lessor": eg.vendor.pk, "category": cat.pk,
+              "commencement_date": str(eg.d(1, 1)), "lease_term_months": 24, "payment_amount": "1000",
+              "payment_frequency_months": 1, "discount_rate_annual_pct": "12", "initial_direct_costs": "0",
+              "payment_journal": eg.J["BNK"].pk}
+    r = sc.post("/api/leases/", payload, format="json")
+    assert r.status_code == 201, r.content
+    lease_id = r.data["id"]
+    assert sc.post(f"/api/leases/{lease_id}/confirm/").status_code == 200
+
+    mod_date = str(Lease.objects.get(pk=lease_id).schedule_lines.order_by("date")
+                   .values_list("date", flat=True)[5])
+    body = {"date": mod_date, "new_remaining_months": 12}
+    # manage (senior) lacks assets.lease.modify; controller has it
+    assert sc.post(f"/api/leases/{lease_id}/modify/", body, format="json").status_code == 403
+    r2 = cc.post(f"/api/leases/{lease_id}/modify/", body, format="json")
+    assert r2.status_code == 200, r2.content
+    assert r2.data["state"] == "running"

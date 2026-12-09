@@ -83,6 +83,7 @@ CATALOG = {
     "assets.lease.view": "View the lease register",
     "assets.lease.manage": "Register and confirm leases",
     "assets.lease.run": "Post lease amortization",
+    "assets.lease.modify": "Remeasure a running lease's rate, term, or payment",
     "assets.lease.terminate": "Terminate a lease early",
     # E-invoicing (ETA)
     "einvoice.document.view": "View e-invoice submissions",
@@ -140,7 +141,7 @@ CONTROLLER = SENIOR + [
     "partners.bank_change.verify",
     "core.currency.manage", "approvals.rule.manage", "assets.depreciation.run",
     "assets.lease.run",
-    "assets.asset.dispose", "assets.lease.terminate", "billing.invoice.write_off",
+    "assets.asset.dispose", "assets.lease.terminate", "assets.lease.modify", "billing.invoice.write_off",
     "ledger.revaluation.run", "ledger.import.run",
     "planning.budget.manage",
     "ledger.cit_worksheet.manage",

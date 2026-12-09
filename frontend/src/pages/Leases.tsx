@@ -67,6 +67,7 @@ function LeaseForm({ initial, onClose, onSaved }: any) {
     discount_rate_annual_pct: '', initial_direct_costs: '0', payment_journal: null, notes: '', state: 'draft', ...initial })
   const sched = useFetch<any[]>(f.id && f.state !== 'draft' ? `/leases/${f.id}/schedule/` : null)
   const [term, setTerm] = useState(false)
+  const [mod, setMod] = useState(false)
   const { run, busy } = useAction()
   const set = (k: string, v: any) => setF({ ...f, [k]: v })
   const draft = f.state === 'draft'
@@ -86,7 +87,8 @@ function LeaseForm({ initial, onClose, onSaved }: any) {
   }
   return (
     <Modal wide title={f.id ? `${f.code} ${f.name}` : t('New lease', 'عقد إيجار جديد')} onClose={onClose}
-      footer={<>{f.state === 'running' && can('assets.lease.terminate') && <button className="danger" onClick={() => setTerm(true)}>{t('Terminate', 'إنهاء العقد')}</button>}<span style={{ flex: 1 }} />
+      footer={<>{f.state === 'running' && can('assets.lease.modify') && <button onClick={() => setMod(true)}>{t('Modify', 'تعديل العقد')}</button>}
+        {f.state === 'running' && can('assets.lease.terminate') && <button className="danger" onClick={() => setTerm(true)}>{t('Terminate', 'إنهاء العقد')}</button>}<span style={{ flex: 1 }} />
         {can('assets.lease.manage') && <button disabled={busy} onClick={async () => { if (await save()) onSaved() }}>{t('Save', 'حفظ')}</button>}
         {draft && can('assets.lease.manage') && <button className="primary" disabled={busy || shortTerm || !f.lessor || !f.category || !f.payment_amount || !f.discount_rate_annual_pct || !f.payment_journal} onClick={confirm}>{t('Confirm (commence lease)', 'تأكيد (بدء العقد)')}</button>}</>}>
       {shortTerm && <div className="alert warn">{t('Leases of 12 months or less are out of scope for right-of-use accounting — post this as an ordinary rent bill instead.',
@@ -129,6 +131,32 @@ function LeaseForm({ initial, onClose, onSaved }: any) {
         </div>
       </div>}
       {term && <TerminateDialog lease={f} onClose={() => setTerm(false)} onDone={() => { setTerm(false); onSaved() }} />}
+      {mod && <ModifyDialog lease={f} onClose={() => setMod(false)} onDone={() => { setMod(false); onSaved() }} />}
+    </Modal>
+  )
+}
+
+function ModifyDialog({ lease, onClose, onDone }: any) {
+  const { t } = useLang()
+  const [f, setF] = useState<any>({ date: today(), new_remaining_months: '', new_discount_rate_annual_pct: '',
+    new_payment_amount: '', reason: '' })
+  const { run, busy } = useAction()
+  const modifyNow = async () => {
+    if (await run(() => post(`/leases/${lease.id}/modify/`, f), t('Lease modified', 'تم تعديل العقد'))) onDone()
+  }
+  return (
+    <Modal title={t(`Modify ${lease.code}`, `تعديل ${lease.code}`)} onClose={onClose}
+      footer={<button className="primary" disabled={busy || !f.new_remaining_months} onClick={modifyNow}>{t('Post modification', 'ترحيل التعديل')}</button>}>
+      <div className="alert info">{t('Amortization is posted up to the effective date first, then the liability is remeasured at the new terms. The ROU asset absorbs the same remeasurement, capped at zero — any excess is a gain.',
+                                      'يُرحَّل الاستهلاك حتى تاريخ النفاذ أولًا، ثم يُعاد قياس الالتزام بالشروط الجديدة. يتحمّل أصل حق الاستخدام نفس إعادة القياس، بحد أدنى صفر — أي زيادة تُسجَّل كربح.')}</div>
+      <Field label={t('Effective date', 'تاريخ النفاذ')}><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+      <Field label={t('New remaining term (months)', 'المدة المتبقية الجديدة (أشهر)')} hint={t('From the effective date', 'من تاريخ النفاذ')}>
+        <input className="num" value={f.new_remaining_months} onChange={(e) => setF({ ...f, new_remaining_months: e.target.value })} /></Field>
+      <Field label={t('New discount rate, annual % (blank = unchanged)', 'معدل الخصم السنوي الجديد % (اتركه خاليًا = بلا تغيير)')}>
+        <input className="num" value={f.new_discount_rate_annual_pct} onChange={(e) => setF({ ...f, new_discount_rate_annual_pct: e.target.value })} /></Field>
+      <Field label={t('New payment amount (blank = unchanged)', 'مبلغ الدفعة الجديد (اتركه خاليًا = بلا تغيير)')}>
+        <input className="num" value={f.new_payment_amount} onChange={(e) => setF({ ...f, new_payment_amount: e.target.value })} /></Field>
+      <Field label={t('Reason', 'السبب')}><input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
     </Modal>
   )
 }

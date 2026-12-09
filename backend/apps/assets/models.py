@@ -171,11 +171,14 @@ class Lease(CompanyScoped):
     ordinary annuity in arrears, a single flat discount rate per lease (periodic_rate =
     annual_rate * payment_frequency_months / 12, not compounded). Early termination is handled
     (services.terminate_lease: derecognize ROU asset and liability, plug the gain/loss, optional
-    cash penalty) but modifications -- a rate/term change on a lease that keeps running -- are not;
-    that needs a remeasurement of the liability and ROU asset this pass doesn't build, so a
-    modified lease should be terminated and re-entered as a new one instead. A lease of 12 months
-    or less is out of scope entirely -- see services.confirm_lease's short_term_lease guard -- and
-    should keep being expensed as ordinary rent through a normal vendor bill."""
+    cash penalty). A rate/term/payment change on a lease that keeps running is also handled
+    (services.modify_lease: remeasure the liability at the new terms, adjust the ROU asset by the
+    same delta, capped at zero with any excess to P&L as a gain) -- but only a plain remeasurement,
+    never a change in the *scope* of the underlying right of use (e.g. giving back part of a leased
+    floor), which needs a different, proportionate-derecognition treatment this pass doesn't build;
+    treat that case as a termination + a new lease instead. A lease of 12 months or less is out of
+    scope entirely -- see services.confirm_lease's short_term_lease guard -- and should keep being
+    expensed as ordinary rent through a normal vendor bill."""
     code = models.CharField(max_length=40)
     name = models.CharField(max_length=200)
     name_ar = models.CharField(max_length=200, blank=True)
@@ -190,8 +193,10 @@ class Lease(CompanyScoped):
                                                     help_text="Incremental borrowing rate, annual %")
     initial_direct_costs = models.DecimalField(**MONEY)
     payment_journal = models.ForeignKey("ledger.Journal", on_delete=models.PROTECT, related_name="+")
-    # Computed once at confirm() time by services.compute_lease_schedule, then held fixed for the
-    # life of the lease (no remeasurement in this pass -- see the no-modifications scope note above).
+    # Computed once at confirm() time by services.compute_lease_schedule, then adjusted by the net
+    # delta of every subsequent services.modify_lease remeasurement (never reset to a fresh total --
+    # see that function's docstring for why the two stay internally consistent with the cumulative
+    # posted-to-date sums in rou_net_book_value/liability_outstanding below).
     rou_asset_cost = models.DecimalField(**MONEY)
     liability_opening = models.DecimalField(**MONEY)
     state = models.CharField(max_length=20, choices=LeaseState.choices, default=LeaseState.DRAFT, db_index=True)

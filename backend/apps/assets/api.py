@@ -311,7 +311,7 @@ class LeaseViewSet(CompanyViewSet):
     perms = {"list": "assets.lease.view", "schedule": "assets.lease.view", "register": "assets.lease.view",
              "create": "assets.lease.manage", "update": "assets.lease.manage", "destroy": "assets.lease.manage",
              "confirm": "assets.lease.manage", "run_amortization": "assets.lease.run",
-             "terminate": "assets.lease.terminate"}
+             "terminate": "assets.lease.terminate", "modify": "assets.lease.modify"}
     filterset_fields = ["state", "category"]
     search_fields = ["code", "name"]
 
@@ -344,6 +344,14 @@ class LeaseViewSet(CompanyViewSet):
         lease = services.terminate_lease(
             self.get_object(), parse_date(request.data.get("date"), timezone.localdate()), request.user,
             request.data.get("penalty") or 0, acc, request.data.get("reason", ""))
+        return Response(self.get_serializer(lease).data)
+
+    @action(detail=True, methods=["post"])
+    def modify(self, request, pk=None):
+        lease = services.modify_lease(
+            self.get_object(), parse_date(request.data.get("date"), timezone.localdate()), request.user,
+            request.data.get("new_remaining_months"), request.data.get("new_discount_rate_annual_pct") or None,
+            request.data.get("new_payment_amount") or None, request.data.get("reason", ""))
         return Response(self.get_serializer(lease).data)
 
     @action(detail=False)
