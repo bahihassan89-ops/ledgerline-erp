@@ -16,7 +16,7 @@ should be confirmed by your tax advisor are marked **⚖ verify** and collected 
 2. Chart of accounts (bilingual, 4 levels)
 3. Journals and document numbering
 4. Fiscal years, periods and locking
-5. Multi-currency and exchange differences (EAS 13)
+5. Multi-currency and exchange differences (EAS 13, as replaced by PM Decree 636/2024)
 6. Sales cycle and accounts receivable
 7. Purchase cycle and accounts payable
 8. Inventory and costing (EAS 2)
@@ -127,8 +127,13 @@ Business documents have their own gapless sequences: `INV`, `CN` (credit note), 
   revenue and expense balance to **Retained Earnings**; the P&L report still shows the year's result
   (closing entries are excluded from it).
 
-## 5. Multi-currency and exchange differences (EAS 13)
+## 5. Multi-currency and exchange differences (EAS 13, as replaced by PM Decree 636/2024)
 
+* **Standard citation**: this section implements the foreign-currency-translation standard formerly
+  issued as EAS 13, which Prime Minister's Decree 636/2024 superseded as part of Egypt's 2024
+  accounting-standards update. The mechanics below are unchanged by the replacement; only the
+  citation changes — cite Decree 636/2024, not EAS 13, in any report or audit note referencing this
+  section going forward.
 * Base (functional) currency: **EGP** for Egyptian companies. Every journal line keeps the base amount
   *and* the transaction-currency amount and rate. Rates are maintained per date (typically CBE rates).
 * Conversion rounding differences are placed on the side with more lines so a single bank or control line keeps its exact converted amount.
@@ -566,19 +571,27 @@ Amounts: N = net (after discount), V = VAT, W = withholding, T = N + V − W.
 | Delivery | COGS | Inventory |
 | Customer receipt (transfer) | Bank | AR |
 | Customer cheque received / cleared | Notes receivable → then Bank | AR → then Notes receivable |
+| Instalment sale: post-dated cheque received (cheque schedule) | Cheques receivable | AR |
+| Post-dated cheque cleared (incl. realised FX, if foreign-currency) | Bank · FX loss (if any) | Cheques receivable · FX gain (if any) |
 | Goods receipt | Inventory | GRNI |
 | Vendor bill (stock, from PO) | GRNI (receipt value) · Input VAT · PPV (if bill > receipt) | AP (T) · WHT payable (W) · PPV (if bill < receipt) |
 | Vendor bill (expense / asset) | Expense or Fixed asset · Input VAT | AP (T) · WHT payable (W) |
 | Vendor debit note with return | AP · (stock leaves) GRNI | Expense/GRNI · Input VAT · Inventory; GRNI ↔ PPV for price gap |
 | Vendor payment | AP | Bank (or Notes payable for a cheque) |
+| Imprest float issue / replenishment (manual top-up, capped at the journal's imprest ceiling) | Imprest cash (the journal's own account) | Bank |
+| Imprest disbursement (spent from the float) | Expense or AP | Imprest cash |
 | Realised FX on settlement | AR/AP or FX loss | FX gain or AR/AP |
 | Month-end FX revaluation (reversed next day) | AR / bank (increase) or Unrealised FX loss | Unrealised FX gain or AR / AP (increase) |
 | Landed cost | Inventory (on-hand share) · COGS (sold share) | Landed Costs Clearing |
 | Stock count gain / loss | Inventory / Adjustments | Adjustments / Inventory |
 | Opening stock | Inventory | Opening Balance Equity |
+| Goods with customers (consignment sent/returned) | *(quantity-only `StockQuant` move via `consignment_receive`/`consignment_return` — deliberately posts no GL entry; our stock stays off the GL while it sits with the customer)* | *(same — no GL entry)* |
+| Consignment sale (goods already with the customer) | — no separate release entry; posts as an ordinary "Customer invoice" (above) once sold — | — ditto — |
 | Production: issue components | WIP | Raw materials |
 | Production: labour & overhead | WIP | Labour absorbed · Overhead absorbed |
 | Production: output / scrap | Finished goods · Scrap | WIP |
+| Asset under construction: cost accumulation | WIP (capital WIP, via ordinary vendor bills) | AP |
+| Asset under construction: capitalization (incl. biological assets — recognized the same way, no separate flow) | Fixed asset / Biological asset | WIP (capital WIP) |
 | Depreciation | Depreciation expense | Accumulated depreciation |
 | Asset disposal | Accumulated depreciation · Proceeds · Loss | Cost · Gain |
 | Lease: commencement (initial recognition) | Right-of-use asset | Lease liability · Bank (initial direct costs) |
