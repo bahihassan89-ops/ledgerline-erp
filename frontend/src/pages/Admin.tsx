@@ -157,6 +157,38 @@ function SettingsChangeRequests() {
   </div>
 }
 
+function DeactivationRequests({ companyId }: { companyId: number }) {
+  const { t } = useLang()
+  const { can } = useAuth()
+  const { run, busy } = useAction()
+  // No company-scoped list endpoint exists (company-deactivations/ is the global officers'
+  // queue, across every company) -- fetch the full queue and filter client-side to this one.
+  const { data, reload } = useFetch<any>('/company-deactivations/', { page_size: 500 })
+  const rows = (Array.isArray(data) ? data : data?.results || []).filter((r: any) => r.company === companyId)
+  const requestDeactivation = async () => {
+    const reason = window.prompt(t(
+      'Reason for deactivating this company (recorded for audit; this has no undo once all three sign-offs clear):',
+      'سبب إلغاء تفعيل هذه الشركة (يُسجَّل للمراجعة؛ لا يمكن التراجع عنه بعد اكتمال الموافقات الثلاث):'))
+    if (!reason) return
+    if (await run(() => post('/company-deactivations/', { company: companyId, reason }),
+                  t('Deactivation requested — awaiting three sign-offs', 'تم طلب إلغاء التفعيل — بانتظار ثلاث موافقات'))) reload()
+  }
+  if (!can('core.company.manage') && !rows.length) return null
+  return <div className="stack">
+    <h3>{t('Deactivation requests', 'طلبات إلغاء التفعيل')}</h3>
+    {!!rows.length && <DataTable rows={rows} cols={[
+      { key: 'created_at', title: t('Requested', 'تاريخ الطلب'), render: (r: any) => fmtDate(r.created_at) },
+      { key: 'reason', title: t('Reason', 'السبب') },
+      { key: 'state', title: t('Status', 'الحالة'), render: (r: any) => <StateBadge state={r.state} /> },
+      { key: 'signoffs', title: t('Sign-offs', 'الموافقات'), render: (r: any) => `${(r.decisions || []).filter((d: any) => d.approved).length}/3` },
+    ]} />}
+    {can('core.company.manage') && !rows.some((r: any) => r.state === 'pending') && (
+      <div><button type="button" className="danger" disabled={busy} onClick={requestDeactivation}>
+        {t('Request company deactivation', 'طلب إلغاء تفعيل الشركة')}</button></div>
+    )}
+  </div>
+}
+
 const B2C_ERECEIPT_OPTIONS: [string, string, string][] = [
   ['unknown', 'Not yet checked', 'لم يُفحص بعد'],
   ['not_applicable', 'Tax registration number is not on an ETA e-receipt taxpayer list', 'الرقم الضريبي غير مدرج ضمن قائمة مكلّفي الإيصال الإلكتروني'],
@@ -228,6 +260,7 @@ function CompanyTab() {
     {!ro && <div><button className="primary" disabled={busy} onClick={save}>{t('Save', 'حفظ')}</button></div>}
     <B2CEreceiptPanel data={data} reload={reload} />
     <SettingsChangeRequests />
+    <DeactivationRequests companyId={data.id} />
   </div>
 }
 

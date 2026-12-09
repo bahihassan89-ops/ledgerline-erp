@@ -1,9 +1,18 @@
 import { useState } from 'react'
 import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { get, post } from '../lib/api'
+import { useAuth } from '../lib/auth'
 import { fmtDate, label } from '../lib/format'
 import { useFetch } from '../lib/hooks'
 import { useLang } from '../lib/i18n'
+
+// Maps a required-seat key (apps.core.models.CompanyDeactivationRequest.REQUIRED_ROLES) to the
+// GlobalRole name a user must hold (in me.global_role_names) to decide that seat.
+const DEACTIVATION_ROLE_NAMES: Record<string, [string, string]> = {
+  financial_controller: ['Central Financial Controller', 'مراقب مالي مركزي'],
+  accounting_manager: ['Central Accounting Manager', 'مدير حسابات مركزي'],
+  ceo: ['CEO', 'الرئيس التنفيذي'],
+}
 
 const COMPANY_TYPES: [string, string, string][] = [
   ['manufacturing', 'Manufacturing', 'صناعة'], ['trading', 'Trading', 'تجارة'], ['services', 'Services', 'خدمات'],
@@ -248,6 +257,68 @@ export function CompanyApprovals() {
             : t(B2C_ERECEIPT_OPTIONS.find(([k]) => k === cur.b2c_ereceipt_status)?.[1] || cur.b2c_ereceipt_status,
                 B2C_ERECEIPT_OPTIONS.find(([k]) => k === cur.b2c_ereceipt_status)?.[2] || cur.b2c_ereceipt_status)}</dd>
         </dl>
+      </Modal>}
+    </>
+  )
+}
+
+// ------------------------------------------------------------------ company deactivation (three-way sign-off)
+export function CompanyDeactivations() {
+  const { t } = useLang()
+  const { me } = useAuth()
+  const { data, error, reload } = useFetch<any>('/company-deactivations/', { page_size: 500 })
+  const rows = Array.isArray(data) ? data : data?.results
+  const [cur, setCur] = useState<any>(null)
+  const { run, busy } = useAction()
+
+  const myKeys = Object.keys(DEACTIVATION_ROLE_NAMES).filter((k) => me?.global_role_names?.includes(DEACTIVATION_ROLE_NAMES[k][0]))
+  const decidedRoles = (r: any) => (r.decisions || []).map((d: any) => d.role)
+  const availableFor = (r: any) => myKeys.filter((k) => r.state === 'pending' && r.created_by !== me?.id && !decidedRoles(r).includes(k))
+
+  const decide = async (role: string, approve: boolean) => {
+    let comment = ''
+    if (!approve) {
+      comment = window.prompt(t('Reason for rejecting (required):', 'سبب الرفض (مطلوب):')) || ''
+      if (!comment) return
+    }
+    if (await run(() => post(`/company-deactivations/${cur.id}/decide/`, { role, approve, comment }),
+                  approve ? t('Sign-off recorded', 'تم تسجيل الموافقة') : t('Deactivation rejected', 'تم رفض إلغاء التفعيل'))) {
+      setCur(null); reload()
+    }
+  }
+
+  return (
+    <>
+      <PageHead title={t('Company Deactivations', 'إلغاء تفعيل الشركات')}
+        sub={t('Deactivating a company has no undo -- it needs sign-off from three DISTINCT people, one holding each of the Central Financial Controller, Central Accounting Manager and CEO global roles.',
+               'إلغاء تفعيل الشركة لا يمكن التراجع عنه -- يتطلب موافقة ثلاثة أشخاص مختلفين، كل منهم يحمل أحد الأدوار العامة: مراقب مالي مركزي، مدير حسابات مركزي، والرئيس التنفيذي.')} />
+      {error && <div className="alert bad">{error}</div>}
+      <div className="card"><DataTable rows={rows} onRow={setCur} empty={t('No deactivation requests.', 'لا توجد طلبات إلغاء تفعيل.')} cols={[
+        { key: 'company_name', title: t('Company', 'الشركة') },
+        { key: 'reason', title: t('Reason', 'السبب') },
+        { key: 'state', title: t('Status', 'الحالة'), render: (r) => <StateBadge state={r.state} /> },
+        { key: 'signoffs', title: t('Sign-offs', 'الموافقات'), render: (r) => `${(r.decisions || []).filter((d: any) => d.approved).length}/3` },
+        { key: 'created_at', title: t('Requested', 'تاريخ الطلب'), render: (r) => fmtDate(r.created_at) },
+      ]} /></div>
+      {cur && <Modal title={cur.company_name} onClose={() => setCur(null)}
+        footer={<>{availableFor(cur).map((k) => <span key={k} className="row" style={{ gap: 8 }}>
+          <button className="danger" disabled={busy} onClick={() => decide(k, false)}>{t('Reject', 'رفض')}</button>
+          <button className="primary" disabled={busy} onClick={() => decide(k, true)}>
+            {t(`Approve as ${DEACTIVATION_ROLE_NAMES[k][0]}`, `اعتماد بصفة ${DEACTIVATION_ROLE_NAMES[k][1]}`)}
+          </button>
+        </span>)}</>}>
+        <dl className="kv">
+          <dt>{t('Reason', 'السبب')}</dt><dd>{cur.reason}</dd>
+          <dt>{t('Requested', 'تاريخ الطلب')}</dt><dd>{fmtDate(cur.created_at)}</dd>
+          <dt>{t('Status', 'الحالة')}</dt><dd><StateBadge state={cur.state} /></dd>
+        </dl>
+        <h3>{t('Sign-offs', 'الموافقات')}</h3>
+        <ul>
+          {Object.entries(DEACTIVATION_ROLE_NAMES).map(([k, [en, ar]]) => {
+            const d = (cur.decisions || []).find((x: any) => x.role === k)
+            return <li key={k}>{t(en, ar)}: {d ? (d.approved ? t('Approved', 'معتمد') : `${t('Rejected', 'مرفوض')} — ${d.comment}`) : t('Pending', 'بانتظار')}</li>
+          })}
+        </ul>
       </Modal>}
     </>
   )

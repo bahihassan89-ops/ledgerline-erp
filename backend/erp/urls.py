@@ -8,10 +8,10 @@ from rest_framework.routers import DefaultRouter
 from apps.approvals.views import ApprovalRequestViewSet, ApprovalRuleViewSet
 from apps.billing.views import (ChequeInstalmentPlanViewSet, CustomerInvoiceViewSet, GuaranteeChequeViewSet,
                                 PaymentViewSet, VendorBillViewSet)
-from apps.core.views import (AuditLogViewSet, BackupView, BranchViewSet, CompanyApprovalViewSet, CompanyLiteViewSet,
-                             CompanyProvisioningViewSet, CompanyViewSetCurrent, CostCenterViewSet, CurrencyViewSet,
-                             ExchangeRateViewSet, ExportXlsxView, NotificationViewSet, ProjectViewSet,
-                             PushSubscriptionViewSet)
+from apps.core.views import (AuditLogViewSet, BackupView, BranchViewSet, CompanyApprovalViewSet,
+                             CompanyDeactivationViewSet, CompanyLiteViewSet, CompanyProvisioningViewSet,
+                             CompanyViewSetCurrent, CostCenterViewSet, CurrencyViewSet, ExchangeRateViewSet,
+                             ExportXlsxView, NotificationViewSet, ProjectViewSet, PushSubscriptionViewSet)
 from apps.iam import auth_views
 from apps.iam.views import (GlobalPermissionCatalogView, GlobalRoleViewSet, HeartbeatView, PermissionCatalogView,
                             RoleViewSet, TeamActivityViewSet, TeamViewSet, UserViewSet)
@@ -100,6 +100,7 @@ r.register("recurring-entries", RecurringViewSet)
 r.register("global-roles", GlobalRoleViewSet)
 r.register("company-provisioning", CompanyProvisioningViewSet, basename="company-provisioning")
 r.register("company-approvals", CompanyApprovalViewSet, basename="company-approval")
+r.register("company-deactivations", CompanyDeactivationViewSet, basename="company-deactivation")
 r.register("team-activity", TeamActivityViewSet, basename="team-activity")
 r.register("notifications", NotificationViewSet, basename="notification")
 r.register("push-subscriptions", PushSubscriptionViewSet, basename="push-subscription")

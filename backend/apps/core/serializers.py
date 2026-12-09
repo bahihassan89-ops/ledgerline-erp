@@ -1,7 +1,8 @@
 from rest_framework import serializers
 
-from .models import (AuditLog, B2CEreceiptStatus, Branch, Company, CompanyModule, CompanySettingsChangeRequest,
-                     CompanyType, CostCenter, Currency, ExchangeRate, Notification, Project, PushSubscription)
+from .models import (AuditLog, B2CEreceiptStatus, Branch, Company, CompanyDeactivationDecision,
+                     CompanyDeactivationRequest, CompanyModule, CompanySettingsChangeRequest, CompanyType,
+                     CostCenter, Currency, ExchangeRate, Notification, Project, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers_base import CompanyScopedSerializer
 
@@ -146,6 +147,37 @@ class CompanySettingsChangeRequestSerializer(serializers.ModelSerializer):
 
 class RejectCompanySerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=255)
+
+
+class CompanyDeactivationDecisionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CompanyDeactivationDecision
+        fields = ["id", "role", "user", "approved", "comment", "at"]
+        read_only_fields = fields
+
+
+class CompanyDeactivationRequestSerializer(serializers.ModelSerializer):
+    """Read-only projection. Creation/decisions both go through apps.core.services
+    (request_deactivation / decide_deactivation via CompanyDeactivationViewSet), never a bare
+    .save() here -- same convention as CompanySettingsChangeRequestSerializer above."""
+    decisions = CompanyDeactivationDecisionSerializer(many=True, read_only=True)
+    company_name = serializers.CharField(source="company.name", read_only=True)
+
+    class Meta:
+        model = CompanyDeactivationRequest
+        fields = ["id", "company", "company_name", "reason", "state", "decided_at", "created_at", "created_by",
+                 "decisions"]
+        read_only_fields = fields
+
+
+class RequestDeactivationSerializer(serializers.Serializer):
+    reason = serializers.CharField()
+
+
+class DecideDeactivationSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=CompanyDeactivationRequest.REQUIRED_ROLES)
+    approve = serializers.BooleanField()
+    comment = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class AuditLogSerializer(serializers.ModelSerializer):

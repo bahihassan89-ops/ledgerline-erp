@@ -193,6 +193,18 @@ DEFAULT_ROLES = [
     ("Financial Controller", 4, CONTROLLER, "250000"),
     ("CFO / Finance Director", 5, CFO, None),
     ("Auditor (read-only)", 0, AUDITOR, "0"),
+    # Same permission set as Auditor (every .view permission plus audit.log.view, no .manage/
+    # .post/.decide anything) -- deliberately reuses AUDITOR rather than a new bundle, since "see
+    # everything about my own company, change nothing" is exactly what Auditor already is. Only
+    # level differs (5, not 0): this role represents the company's own top executive, so for
+    # role-assignment anti-escalation (a holder of Role X can't grant a Role above their own
+    # level) they should outrank everyone they might ever need to review, not sit at the floor.
+    # A company-level role, NOT the platform GlobalRole "CEO" (apps.iam.permissions_catalog
+    # .GLOBAL_DEFAULT_ROLES) -- holding this grants no cross-company reach and none of
+    # company.create/activate/etc.; a Membership scopes it to exactly one company, same as any
+    # other company-level role. Named "(read-only)" to make that distinction visible wherever
+    # roles are listed, since the two are easy to confuse when assigning someone.
+    ("Company CEO (read-only)", 5, AUDITOR, "0"),
     ("System Administrator", 0, ADMIN, "0"),
     ("Inventory Officer", 1, INVENTORY_OFFICER, "0"),
     ("Inventory Manager", 3, INVENTORY_MANAGER, "25000"),
@@ -214,14 +226,18 @@ GLOBAL_CATALOG = {
     "report.consolidated": "View the consolidated / group financial report across companies",
     "report.consolidated_eliminate": "Run the intercompany elimination entry for a consolidation group",
     "ops.backup.manage": "Trigger an on-demand backup and view backup status",
+    "company.deactivate": "See and decide a company deactivation request (one of the three "
+                           "required sign-offs: Central Financial Controller, Central Accounting "
+                           "Manager, CEO -- see apps.core.models.CompanyDeactivationRequest)",
 }
 
 GLOBAL_CONTROLLER = ["company.create", "company.submit", "company.module.manage",
                       "membership.grant_any_company", "presence.view_team",
                       "report.intercompany", "report.consolidated", "report.consolidated_eliminate",
-                      "ops.backup.manage"]
+                      "ops.backup.manage", "company.deactivate"]
 GLOBAL_ACCOUNTING_MANAGER = ["company.create", "company.submit", "membership.grant_any_company",
-                              "presence.view_team", "report.intercompany", "report.consolidated"]
+                              "presence.view_team", "report.intercompany", "report.consolidated",
+                              "company.deactivate"]
 GLOBAL_CEO = list(GLOBAL_CATALOG)
 
 # name, level, permissions

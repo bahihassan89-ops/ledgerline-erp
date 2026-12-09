@@ -15,7 +15,8 @@ from apps.core.management.commands.setup_company import ensure_currencies, setup
 from apps.core.modules import DEFAULT_MODULES_BY_TYPE, MODULE_REGISTRY
 
 from . import audit, notify
-from .models import B2CEreceiptStatus, Company, CompanyModule, CompanyState, Currency
+from .models import (B2CEreceiptStatus, Company, CompanyDeactivationDecision, CompanyDeactivationRequest,
+                     CompanyModule, CompanyState, Currency)
 
 
 def create_draft_company(user, *, name, code, company_type, country="", currency=None, vat=None,
@@ -209,4 +210,96 @@ def apply_company_settings_change(req, user):
     req.save(update_fields=["state"])
     audit.record("company_settings_change_applied", company, {"request": req.pk, "changes": req.changes},
                  company_id=company.pk)
+    return company
+
+
+def request_deactivation(company, user, reason):
+    """Open a company-deactivation request, cleared by unanimous sign-off from the three central
+    GlobalRole seats (see CompanyDeactivationRequest). Any earlier pending request for the same
+    company is superseded, mirroring ensure_approved()'s "cancel the old pending request" rule."""
+    if not reason.strip():
+        raise BusinessError("A reason is required.", "reason_required")
+    if "core.company.manage" not in user.permissions_for(company.pk):
+        raise BusinessError("Missing permission: core.company.manage", "forbidden")
+    if not company.active:
+        raise BusinessError("This company is already inactive.", "already_inactive")
+    CompanyDeactivationRequest.objects.filter(
+        company=company, state=CompanyDeactivationRequest.State.PENDING
+    ).update(state=CompanyDeactivationRequest.State.CANCELLED)
+    req = CompanyDeactivationRequest.objects.create(company=company, reason=reason, created_by=user)
+    audit.record("company_deactivation_requested", req, {"reason": reason}, company_id=company.pk)
+    notify.send_many(_users_with_global_perm("company.deactivate"),
+                     f"Deactivation requested: {company.name}", body=reason,
+                     url=f"/company-deactivations?request={req.pk}", category="company")
+    return req
+
+
+def decide_deactivation(req, user, role, approve, comment=""):
+    """Record one of the three required sign-offs on a CompanyDeactivationRequest. `role` is
+    which seat (financial_controller/accounting_manager/ceo) the user is acting under --
+    required explicitly rather than inferred, because a user may hold more than one of the three
+    GlobalRoles, and the whole point of this gate is three DISTINCT people, not three decisions:
+    once a user has decided any seat on this request, they can't decide a different seat on the
+    same request, even if they'd otherwise qualify for it (checked below). The requester is
+    blocked from deciding their own request with no exception (unlike the narrower CEO
+    self-approval carve-out for CompanySettingsChangeRequest -- see apps.approvals.services
+    .decide) -- deactivation is far more consequential and, by design, has no undo, so the bar
+    here is stricter, not more lenient."""
+    if req.state != CompanyDeactivationRequest.State.PENDING:
+        raise BusinessError("This request is no longer pending.", "not_pending")
+    if role not in CompanyDeactivationRequest.REQUIRED_ROLES:
+        raise BusinessError(f"Unknown role '{role}'.", "unknown_role")
+    role_name = CompanyDeactivationRequest.ROLE_NAMES[role]
+    if not user.global_roles.filter(name=role_name, active=True).exists():
+        raise BusinessError(f"You do not hold the '{role_name}' global role.", "wrong_role")
+    if req.created_by_id == user.pk:
+        raise BusinessError("You cannot decide a deactivation request you yourself requested.",
+                            "sod_self_approval")
+    if req.decisions.filter(role=role).exists():
+        raise BusinessError("This seat has already been decided.", "seat_already_decided")
+    if req.decisions.filter(user=user).exists():
+        raise BusinessError(
+            "You already decided a different seat on this request -- a second seat needs a different person.",
+            "sod_double_approval")
+    if not approve and not comment:
+        raise BusinessError("Please give a reason for rejecting.", "comment_required")
+    CompanyDeactivationDecision.objects.create(request=req, role=role, user=user, approved=approve, comment=comment)
+    if not approve:
+        req.state = CompanyDeactivationRequest.State.REJECTED
+        req.decided_at = timezone.now()
+        req.save(update_fields=["state", "decided_at"])
+        audit.record("company_deactivation_rejected", req, {"role": role, "comment": comment},
+                     company_id=req.company_id)
+        notify.send(req.created_by, f"Deactivation rejected: {req.company.name}", body=comment,
+                   url=f"/company-deactivations?request={req.pk}", category="company")
+        return req
+    if req.decisions.count() >= len(CompanyDeactivationRequest.REQUIRED_ROLES):
+        deactivate_company(req)
+    else:
+        notify.send_many(
+            [u for u in _users_with_global_perm("company.deactivate") if not req.decisions.filter(user=u).exists()],
+            f"Deactivation needs your sign-off: {req.company.name}", body=req.reason,
+            url=f"/company-deactivations?request={req.pk}", category="company")
+    return req
+
+
+def deactivate_company(req):
+    """Flip Company.active False once a CompanyDeactivationRequest has all three required
+    sign-offs. Deliberately irreversible from inside the app -- there is no reactivate_company()
+    -- this is for a company that turns out to be a mistake (a demo/test company, a duplicate),
+    not a day-to-day on/off switch, so bringing one back is a judgment call for someone with
+    direct database access, not a button. The Company row itself is never deleted: every
+    business table references it with on_delete=PROTECT (CompanyScoped.company), so a company
+    with any real usage can't be deleted without manually clearing every related row first --
+    deactivating just makes it inert. resolve_company()/User.membership() already refuse an
+    inactive company exactly as they refuse a draft/pending one, so no other code needs to change."""
+    company = req.company
+    company.active = False
+    company.save(update_fields=["active"])
+    req.state = CompanyDeactivationRequest.State.APPROVED
+    req.decided_at = timezone.now()
+    req.save(update_fields=["state", "decided_at"])
+    audit.record("company_deactivated", company, {"request": req.pk}, company_id=company.pk)
+    notify.send(req.created_by, f"Deactivated: {company.name}",
+               url=f"/company-deactivations?request={req.pk}", category="company")
     return company

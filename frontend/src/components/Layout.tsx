@@ -19,7 +19,8 @@ const MODULE_BY_PATH: Record<string, string> = {
   '/users': 'iam', '/integrations': 'integrations', '/audit': 'core', '/assets': 'assets', '/leases': 'assets', '/banking': 'banking',
   '/cheques': 'billing', '/cheque-instalment-plans': 'billing', '/guarantee-cheques': 'billing',
   '/eta': 'einvoice', '/manufacturing': 'manufacturing', '/budgets': 'planning',
-  '/recurring': 'planning', '/company-provisioning': 'core', '/company-approvals': 'core', '/team-activity': 'iam',
+  '/recurring': 'planning', '/company-provisioning': 'core', '/company-approvals': 'core',
+  '/company-deactivations': 'core', '/team-activity': 'iam',
   '/group-reports': 'ledger',
 }
 const NAV: [string, string, Item[]][] = [
@@ -81,6 +82,7 @@ const NAV: [string, string, Item[]][] = [
   ['Central / Admin', 'مركزي / الإدارة العليا', [
     { to: '/company-provisioning', label: 'Company Provisioning', label_ar: 'تجهيز الشركات', ico: '⬒', globalPerm: 'company.create' },
     { to: '/company-approvals', label: 'Company Approvals', label_ar: 'اعتماد الشركات', ico: '⎆', globalPerm: 'company.activate' },
+    { to: '/company-deactivations', label: 'Company Deactivations', label_ar: 'إلغاء تفعيل الشركات', ico: '⛔', globalPerm: 'company.deactivate' },
     { to: '/team-activity', label: 'Team Activity', label_ar: 'نشاط الفريق', ico: '◉', globalPerm: 'presence.view_team' },
     { to: '/group-reports', label: 'Group Reports', label_ar: 'تقارير المجموعة', ico: '⊕', globalPerm: ['report.intercompany', 'report.consolidated'] },
     { to: '/backups', label: 'Backups', label_ar: 'النسخ الاحتياطي', ico: '⛁', globalPerm: 'ops.backup.manage' },

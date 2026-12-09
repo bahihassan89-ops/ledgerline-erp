@@ -305,7 +305,13 @@ class MeView(APIView):
                          "is_superuser": u.is_superuser, "must_change_password": u.must_change_password,
                          "notify_email_enabled": u.notify_email_enabled,
                          "trial": settings.ERP_TRIAL, "companies": companies,
-                         "global_permissions": sorted(u.global_permissions())})
+                         "global_permissions": sorted(u.global_permissions()),
+                         # Named GlobalRoles (not just their flattened permissions) -- lets the
+                         # frontend tell which of the three required company-deactivation seats
+                         # (Central Financial Controller / Central Accounting Manager / CEO) this
+                         # user can decide, which a permission string alone can't express (several
+                         # of those roles share permissions). See CompanyDeactivationRequest.
+                         "global_role_names": sorted(r.name for r in u.global_roles.filter(active=True))})
 
     def patch(self, request):
         """Self-service preferences only -- notify_email_enabled today. Not a general profile

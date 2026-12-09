@@ -432,6 +432,61 @@ class CompanySettingsChangeRequest(CompanyScoped):
         return f"Settings change for {self.company.name}"
 
 
+@audited
+class CompanyDeactivationRequest(TimeStamped):
+    """Deactivating a company (Company.active -> False; see apps.core.services.deactivate_company)
+    has no reactivation path -- by design, see that function's docstring -- so it needs unanimous,
+    independently-checked sign-off from three DISTINCT people, one holding each of the three
+    central GlobalRole seats (GLOBAL_DEFAULT_ROLES: "Central Financial Controller", "Central
+    Accounting Manager", "CEO"). `created_by` (from TimeStamped) is the requester.
+
+    Deliberately a separate, simpler model from apps.approvals.ApprovalRequest: that engine is
+    company-scoped and level-based (ANY ONE holder of a numeric level, in sequence); this is
+    platform-scoped and named-role-based (three SPECIFIC named roles, unordered, nothing left to
+    re-check afterwards). See apps.core.services.decide_deactivation."""
+    REQUIRED_ROLES = ("financial_controller", "accounting_manager", "ceo")
+    ROLE_NAMES = {
+        "financial_controller": "Central Financial Controller",
+        "accounting_manager": "Central Accounting Manager",
+        "ceo": "CEO",
+    }
+
+    class State(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="deactivation_requests")
+    reason = models.TextField()
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING, db_index=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Deactivate {self.company.name}"
+
+
+class CompanyDeactivationDecision(models.Model):
+    """One decision per required role-seat on a CompanyDeactivationRequest. unique_together
+    enforces one decision per seat; decide_deactivation() separately enforces that the same user
+    can't fill a second seat on the same request, which is what actually makes the three
+    approvers distinct people (a user holding two of the three GlobalRoles could otherwise pass
+    the unique_together check twice under two different `role` values)."""
+    request = models.ForeignKey(CompanyDeactivationRequest, on_delete=models.CASCADE, related_name="decisions")
+    role = models.CharField(max_length=20, choices=[(r, r) for r in CompanyDeactivationRequest.REQUIRED_ROLES])
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    approved = models.BooleanField()
+    comment = models.TextField(blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["at"]
+        unique_together = [("request", "role")]
+
+
 class CeoDigestLog(models.Model):
     """One row per company per calendar month a CEO digest was sent (item #8: 'report to CEO
     monthly' of Level-5 actions -- period reopens, company-settings changes, year-end closes).

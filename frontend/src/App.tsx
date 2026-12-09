@@ -24,7 +24,7 @@ import { Cheques, ChequeInstalmentPlans, GuaranteeCheques } from './pages/Paymen
 import { CitWorksheetPage, CloseChecklist, Imports, Revaluation } from './pages/PeriodEnd'
 import { Budgets, Recurring } from './pages/Planning'
 import Print from './pages/Print'
-import { CompanyApprovals, CompanyProvisioning } from './pages/Company'
+import { CompanyApprovals, CompanyDeactivations, CompanyProvisioning } from './pages/Company'
 import TeamActivity from './pages/TeamActivity'
 import GroupReports from './pages/GroupReports'
 import Backups from './pages/Backups'
@@ -126,6 +126,7 @@ function Routed() {
         <Route path="/cit-worksheet" element={<CitWorksheetPage />} />
         <Route path="/company-provisioning" element={<CompanyProvisioning />} />
         <Route path="/company-approvals" element={<CompanyApprovals />} />
+        <Route path="/company-deactivations" element={<CompanyDeactivations />} />
         <Route path="/team-activity" element={<TeamActivity />} />
         <Route path="/group-reports" element={<GroupReports />} />
         <Route path="/backups" element={<Backups />} />

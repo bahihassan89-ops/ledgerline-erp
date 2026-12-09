@@ -26,14 +26,17 @@ from . import services
 from .api import CompanyReadOnlyViewSet, CompanyViewSet
 from .audit import record as audit_record
 from .exceptions import BusinessError
-from .models import (AuditLog, Branch, Company, CompanyModule, CompanySettingsChangeRequest, CompanyState,
-                     CostCenter, Currency, ExchangeRate, Notification, Project, PushSubscription)
+from .models import (AuditLog, Branch, Company, CompanyDeactivationRequest, CompanyModule,
+                     CompanySettingsChangeRequest, CompanyState, CostCenter, Currency, ExchangeRate,
+                     Notification, Project, PushSubscription)
 from .modules import MODULE_REGISTRY
 from .serializers import (AuditLogSerializer, B2CEreceiptStatusSerializer, BranchSerializer,
-                          CompanyDraftCreateSerializer, CompanyLiteSerializer, CompanyModuleSerializer,
-                          CompanyProvisioningSerializer, CompanySerializer, CompanySettingsChangeRequestSerializer,
-                          CostCenterSerializer, CurrencySerializer, ExchangeRateSerializer, NotificationSerializer,
-                          ProjectSerializer, PushSubscriptionSerializer, RejectCompanySerializer)
+                          CompanyDeactivationRequestSerializer, CompanyDraftCreateSerializer,
+                          CompanyLiteSerializer, CompanyModuleSerializer, CompanyProvisioningSerializer,
+                          CompanySerializer, CompanySettingsChangeRequestSerializer, CostCenterSerializer,
+                          CurrencySerializer, DecideDeactivationSerializer, ExchangeRateSerializer,
+                          NotificationSerializer, ProjectSerializer, PushSubscriptionSerializer,
+                          RejectCompanySerializer, RequestDeactivationSerializer)
 
 
 class CurrencyViewSet(viewsets.ModelViewSet):
@@ -277,6 +280,49 @@ class CompanyApprovalViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         s.is_valid(raise_exception=True)
         company = services.reject_company(self.get_object(), request.user, s.validated_data["reason"])
         return Response(self.get_serializer(company).data)
+
+
+class CompanyDeactivationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """Request + three-way sign-off to deactivate a company (Company.active -> False; see
+    services.deactivate_company). `create` is gated inside services.request_deactivation on the
+    REQUESTING company's own core.company.manage permission (company-scoped, like any other
+    admin action) -- not a global one, since any company's own admin may ask for their company
+    to be deactivated. `list`/`retrieve`/`decide` are gated here on the global company.deactivate
+    permission: deciding is central authority (one of the three required GlobalRole seats), not
+    something GlobalPermission's view-level dict expresses cleanly alongside a company-scoped
+    create, so the checks are inline instead of a `global_perms` mapping."""
+    serializer_class = CompanyDeactivationRequestSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return CompanyDeactivationRequest.objects.select_related("company", "created_by").order_by("-id")
+
+    def _require_global(self, request):
+        if not request.user.has_global_perm("company.deactivate"):
+            raise BusinessError("Missing global permission: company.deactivate", "forbidden")
+
+    def list(self, request, *a, **kw):
+        self._require_global(request)
+        return super().list(request, *a, **kw)
+
+    def retrieve(self, request, *a, **kw):
+        self._require_global(request)
+        return super().retrieve(request, *a, **kw)
+
+    def create(self, request, *a, **kw):
+        company = get_object_or_404(Company, pk=request.data.get("company"))
+        s = RequestDeactivationSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        req = services.request_deactivation(company, request.user, s.validated_data["reason"])
+        return Response(self.get_serializer(req).data, status=201)
+
+    @action(detail=True, methods=["post"])
+    def decide(self, request, pk=None):
+        self._require_global(request)
+        s = DecideDeactivationSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        req = services.decide_deactivation(self.get_object(), request.user, **s.validated_data)
+        return Response(self.get_serializer(req).data)
 
 
 class NotificationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
