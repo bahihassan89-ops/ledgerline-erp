@@ -97,6 +97,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   }
   const { t, lang, setLang } = useLang()
   const [pwd, setPwd] = useState(false)
+  // Mobile-only off-canvas nav drawer (see index.css's <=960px rule) -- has no effect on the
+  // always-visible desktop sidebar, since .sidebar.open only does anything inside that rule.
+  const [navOpen, setNavOpen] = useState(false)
   const loc = useLocation()
   const current = NAV.flatMap(([, , i]) => i).find((i) => i.to === loc.pathname || (i.to !== '/' && loc.pathname.startsWith(i.to)))
 
@@ -154,7 +157,8 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
+      <aside className={`sidebar${navOpen ? ' open' : ''}`}>
         <div className="brand"><div className="brand-mark">L</div>Ledgerline</div>
         {me && me.companies.length > 1 && (
           <div className="company-switch">
@@ -169,7 +173,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             if (!visible.length) return null
             const groupCount = visible.reduce((s, i) => s + countFor(i), 0)
             return <div key={group}><div className="nav-group">{t(group, group_ar)}{groupCount > 0 && <span className="nav-badge">{groupCount > 99 ? '99+' : groupCount}</span>}</div>
-              {visible.map((i) => { const count = countFor(i); return <NavLink key={i.to} to={i.to} end={i.to === '/'}><span className="ico">{i.ico}</span>{t(i.label, i.label_ar)}
+              {visible.map((i) => { const count = countFor(i); return <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={() => setNavOpen(false)}><span className="ico">{i.ico}</span>{t(i.label, i.label_ar)}
                 {count > 0 && <span className="nav-badge">{count > 99 ? '99+' : count}</span>}</NavLink> })}
             </div>
           })}
@@ -193,6 +197,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       </aside>
       <div className="main">
         <header className="topbar">
+          <button type="button" className="menu-toggle" onClick={() => setNavOpen(true)} aria-label={t('Menu', 'القائمة')}>☰</button>
           <div className="crumbs">{company?.name} {current && <>/ <b style={{ color: 'var(--text)' }}>{t(current.label, current.label_ar)}</b></>}</div>
           <div className="spacer" />
           <span className="badge">{company?.base_currency}</span>

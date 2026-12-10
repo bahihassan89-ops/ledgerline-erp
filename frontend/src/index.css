@@ -51,8 +51,12 @@ h3 { font-size: 14px; font-weight: 600; }
 .sidebar-foot .who { color: #fff; font-weight: 600; }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { height: 56px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 24px; gap: 12px; position: sticky; top: 0; z-index: 5; }
-.topbar .crumbs { color: var(--muted); font-size: 13px; }
+.topbar .crumbs { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .topbar .spacer { flex: 1; }
+/* Hidden on desktop; shown only inside the <=960px rule below, next to .sidebar's switch from
+   a static grid column to an off-canvas drawer. */
+.menu-toggle { display: none; border: none; background: none; font-size: 20px; padding: 6px 8px; margin-inline-end: 4px; cursor: pointer; color: var(--text); border-radius: 7px; }
+.menu-toggle:hover { background: var(--surface-2); }
 .trial-banner { background: var(--warn-soft); color: #7a4300; border-bottom: 1px solid #f4d6a8; padding: 8px 24px; font-size: 13px; font-weight: 600; }
 .content { padding: 24px; max-width: 1480px; width: 100%; }
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
@@ -67,7 +71,26 @@ h3 { font-size: 14px; font-weight: 600; }
 .grid.kpi { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .grid.two { grid-template-columns: 1fr 1fr; }
 .grid.form { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 16px; }
-@media (max-width: 960px) { .grid.two { grid-template-columns: 1fr; } .shell { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; } }
+/* Below 960px the sidebar was previously just un-stickied into a static block sitting above the
+   page content -- meaning every page made a phone visitor scroll past the entire nav (a dozen-plus
+   groups, 40+ links) before reaching anything they actually opened the app for. It's now an
+   off-canvas drawer instead: hidden by default, toggled by the hamburger button Layout.tsx adds to
+   the topbar at this width, dismissible by tapping a nav link or the backdrop (see Layout.tsx's
+   navOpen state). */
+@media (max-width: 960px) {
+  .grid.two { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: 1fr; }
+  .menu-toggle { display: inline-flex; }
+  .content { padding: 16px; }
+  .topbar { padding: 0 14px; }
+  .sidebar {
+    position: fixed; inset-inline-start: 0; top: 0; height: 100vh; width: min(280px, 85vw);
+    z-index: 45; transform: translateX(-100%); transition: transform .2s ease;
+  }
+  [dir="rtl"] .sidebar { transform: translateX(100%); }
+  .sidebar.open { transform: translateX(0); box-shadow: 8px 0 24px rgba(0, 0, 0, .25); }
+  .nav-backdrop { position: fixed; inset: 0; background: rgba(15, 27, 45, .45); z-index: 44; }
+}
 .kpi-card { padding: 16px; }
 .kpi-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
 .kpi-value { font-size: 22px; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
