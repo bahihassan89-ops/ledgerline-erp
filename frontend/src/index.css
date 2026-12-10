@@ -123,6 +123,27 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .tabs button { border: none; background: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 9px 14px; color: var(--text-2); }
 .tabs button.on { border-bottom-color: var(--brand); color: var(--brand); }
 
+/* Controls sized for a mouse carry over as-is below 960px otherwise. Two concrete problems, not
+   just "feels cramped": every button/input is under the ~44px touch-target guideline, and -- worse,
+   because it actively interrupts the user -- iOS Safari auto-zooms the whole page on focusing any
+   input/select/textarea under 16px font-size (this app's base font-size is 14px, inherited by every
+   form control via `font: inherit` above). Placed here, after the base button/input/.sm rules
+   earlier in this file, specifically so it wins the cascade for the properties both sides set
+   (same selector, same specificity -- source order decides); a copy of this block placed up with
+   the rest of the <=960px rules near the top of this file lost that fight silently; `min-height`
+   alone isn't enough to catch this, since it's the only property here with nothing to conflict
+   with. `.sm` buttons (dense table-row actions) grow less, to stay usable without blowing out row
+   heights; `table.lines input/select` keep their own tighter padding (more specific selector) but
+   still pick up the larger font-size; icon-only buttons like .notif-bell/.menu-toggle keep their
+   own compact padding too, but still pick up the taller min-height below. */
+@media (max-width: 960px) {
+  button, .btn { min-height: 40px; padding: 9px 14px; }
+  button.sm { min-height: 34px; padding: 6px 11px; }
+  input, select, textarea { font-size: 16px; padding: 10px 12px; }
+  .nav a { padding: 11px 12px; }
+  .tabs button { padding: 12px 14px; }
+}
+
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; }
 table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }
