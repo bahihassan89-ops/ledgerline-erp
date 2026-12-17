@@ -2,7 +2,7 @@ from datetime import date
 
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import DateTimeField, OuterRef, Subquery, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as drf_serializers
@@ -10,6 +10,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.approvals.models import DocumentType
 from apps.core.api import CompanyReadOnlyViewSet, CompanyViewSet
 from apps.core.exceptions import BusinessError
 from apps.core.models import Branch
@@ -228,7 +229,7 @@ class JournalEntryViewSet(CompanyViewSet):
     serializer_class = JournalEntrySerializer
     perms = {"list": "ledger.entry.view", "create": "ledger.entry.create", "update": "ledger.entry.create",
              "destroy": "ledger.entry.create", "post": "ledger.entry.post", "reverse": "ledger.entry.reverse",
-             "cancel": "ledger.entry.create"}
+             "cancel": "ledger.entry.create", "withdraw": "ledger.entry.create"}
     filterset_fields = {"state": ["exact"], "journal": ["exact"], "date": ["gte", "lte", "exact"],
                         "source_type": ["exact"]}
     search_fields = ["number", "reference", "narration"]
@@ -239,6 +240,18 @@ class JournalEntryViewSet(CompanyViewSet):
         acc = self.request.query_params.get("account")
         if acc:
             qs = qs.filter(lines__account_id=acc).distinct()
+        # FC's 2026-12-16 transaction-test report, open item #12: show who approved the entry on
+        # its own screen, instead of making reviewers open the audit trail. Annotated as a
+        # subquery (not a per-row SerializerMethodField query) since this serializer also backs
+        # the paginated list endpoint.
+        from apps.approvals.models import ApprovalDecision
+        latest_decision = ApprovalDecision.objects.filter(
+            request__document_type=DocumentType.JOURNAL_ENTRY, request__document_id=OuterRef("pk"), approved=True,
+        ).order_by("-step", "-at")
+        qs = qs.annotate(
+            approved_by_username=Subquery(latest_decision.values("user__username")[:1]),
+            approved_at_sub=Subquery(latest_decision.values("at")[:1], output_field=DateTimeField()),
+        )
         return qs
 
     def _specs(self, company, lines, currency, rate, on_date):
@@ -321,6 +334,12 @@ class JournalEntryViewSet(CompanyViewSet):
     def cancel(self, request, pk=None):
         entry = self.get_object()
         entry = services.cancel_entry(entry, request.user, request.data.get("reason", ""))
+        return Response(self.get_serializer(entry).data)
+
+    @action(detail=True, methods=["post"])
+    def withdraw(self, request, pk=None):
+        entry = self.get_object()
+        entry = services.withdraw_entry(entry, request.user)
         return Response(self.get_serializer(entry).data)
 
 

@@ -614,7 +614,13 @@ class JournalEntry(CompanyScoped):
         verbose_name_plural = "journal entries"
         constraints = [
             models.UniqueConstraint(fields=["company", "number"], condition=~Q(number=""), name="entry_number_unique"),
-            models.CheckConstraint(condition=Q(state__in=UNPOSTED_STATES) | ~Q(number=""), name="posted_has_number"),
+            # CANCELLED is exempt too: cancel_entry() moves TO_APPROVE/APPROVED entries straight to
+            # CANCELLED without ever posting them, so they never get a real GL sequence number --
+            # they were never posted in the first place. Found while testing withdraw_entry() (FC's
+            # 2026-12-16 transaction-test report, open item #8): the existing cancel_entry() (already
+            # deployed) hits this exact constraint.
+            models.CheckConstraint(condition=Q(state__in=UNPOSTED_STATES) | Q(state=EntryState.CANCELLED)
+                                   | ~Q(number=""), name="posted_has_number"),
         ]
         indexes = [models.Index(fields=["source_type", "source_id"])]
 

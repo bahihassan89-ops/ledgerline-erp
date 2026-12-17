@@ -241,13 +241,17 @@ class JournalEntrySerializer(CompanyScopedSerializer):
     created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
     reversal_of_number = serializers.CharField(source="reversal_of.number", read_only=True, default=None)
     reversed_by = serializers.SerializerMethodField()
+    # FC's 2026-12-16 transaction-test report, open item #12 -- see JournalEntryViewSet.get_queryset()
+    # for the subquery annotations these two read from.
+    approved_by_name = serializers.CharField(source="approved_by_username", read_only=True, default=None)
+    approved_at = serializers.DateTimeField(source="approved_at_sub", read_only=True, default=None)
 
     class Meta:
         model = JournalEntry
         fields = ["id", "number", "journal", "journal_code", "branch", "date", "reference", "narration", "state",
                   "currency", "rate", "source_type", "source_id", "total_debit", "total_credit", "posted_by_name",
-                  "posted_at", "created_by_name", "created_at", "reversal_of", "reversal_of_number", "reversed_by",
-                  "is_closing", "auto_reverse_date", "lines"]
+                  "posted_at", "created_by", "created_by_name", "created_at", "reversal_of", "reversal_of_number",
+                  "reversed_by", "approved_by_name", "approved_at", "is_closing", "auto_reverse_date", "lines"]
         read_only_fields = ["number", "state", "source_type", "source_id", "total_debit", "total_credit",
                             "posted_at", "reversal_of", "is_closing"]
         extra_kwargs = {"currency": {"required": False}, "rate": {"required": False}, "branch": {"required": False}}

@@ -587,6 +587,27 @@ def cancel_entry(entry, user, reason="") -> JournalEntry:
     return entry
 
 
+def withdraw_entry(entry, user) -> JournalEntry:
+    """Let the preparer pull an entry they submitted back out of approval, to fix a mistake found
+    before anyone has decided it, without needing a level-3+ user to cancel it outright. FC's
+    2026-12-16 transaction-test report, open item #8. Unlike cancel_entry(), this returns the
+    entry to DRAFT -- editable and resubmittable -- rather than closing it permanently, and is
+    restricted to the entry's own preparer rather than anyone who can create entries."""
+    entry = JournalEntry.objects.select_for_update().get(pk=entry.pk)
+    if entry.state != EntryState.TO_APPROVE:
+        raise BusinessError(f"Entry {entry} cannot be withdrawn from state '{entry.state}'.", "not_withdrawable")
+    if entry.created_by_id != user.pk:
+        raise BusinessError("Only the person who submitted this entry can withdraw it.", "forbidden")
+    entry.state = EntryState.DRAFT
+    entry.save(update_fields=["state"])
+    from apps.approvals.models import ApprovalRequest
+    ApprovalRequest.objects.filter(company=entry.company, document_type=DocumentType.JOURNAL_ENTRY,
+                                   document_id=entry.pk, state=ApprovalRequest.State.PENDING).update(
+        state=ApprovalRequest.State.CANCELLED)
+    audit.record("withdraw", entry, {})
+    return entry
+
+
 def settings_for(company) -> AccountingSettings:
     s, _ = AccountingSettings.objects.get_or_create(company=company)
     return s

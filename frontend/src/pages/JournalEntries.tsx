@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Attachments from '../components/Attachments'
 import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, PartnerSelect, ProjectSelect, SectorSelect } from '../components/pickers'
-import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
+import { DataTable, Field, Modal, PageHead, StateBadge, useAction, useToast } from '../components/ui'
 import { del, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, label, money, num, today } from '../lib/format'
@@ -54,7 +54,7 @@ type Line = { account: number | null; partner: number | null; description: strin
 const blank = (): Line => ({ account: null, partner: null, description: '', debit: '', credit: '', cost_center: null, project: null, sector: null })
 
 export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose: () => void; onChanged: () => void }) {
-  const { can, company } = useAuth()
+  const { can, company, me } = useAuth()
   const { t } = useLang()
   const [e, setE] = useState<any>(entry)
   const editable = !e || (e.state === 'draft' && !e.source_type)
@@ -64,6 +64,7 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
   const accounts = useOptions<any>('/accounts/')
   const accById = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a])), [accounts])
   const { run, busy } = useAction()
+  const toast = useToast()
   const totD = lines.reduce((s, l) => s + num(l.debit), 0)
   const totC = lines.reduce((s, l) => s + num(l.credit), 0)
   const diff = Math.round((totD - totC) * 10000) / 10000
@@ -85,8 +86,10 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
   const doPost = async () => {
     const saved = editable ? await save() : e
     if (!saved) return
-    const r = await run(() => post(`/journal-entries/${saved.id}/post/`), t('Posted', 'مُرحَّل'))
-    if (r) { setE(r); onChanged() }
+    // FC's 2026-12-16 transaction-test report, open item #6: this used to always toast "Posted",
+    // even when the entry actually went to "to_approve" -- say which one really happened.
+    const r = await run(() => post(`/journal-entries/${saved.id}/post/`))
+    if (r) { setE(r); onChanged(); toast(r.state === 'to_approve' ? t('Sent for approval', 'أُرسل للاعتماد') : t('Posted', 'مُرحَّل'), 'ok') }
   }
   const reverse = async () => {
     const reason = window.prompt(t('Reason for reversal (recorded in the audit trail):', 'سبب العكس (يُسجَّل في سجل المراجعة):'))
@@ -104,11 +107,20 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
     const r = await run(() => post(`/journal-entries/${e.id}/cancel/`, { reason }), t('Entry cancelled', 'تم إلغاء القيد'))
     if (r) { onChanged(); setE(r) }
   }
+  // FC's 2026-12-16 transaction-test report, open item #8: let the preparer pull their own entry
+  // back for editing if they spot a mistake before anyone has decided it, instead of needing a
+  // level-3+ user to cancel it outright.
+  const withdraw = async () => {
+    if (!window.confirm(t('Withdraw this entry back to draft so you can fix it?', 'سحب هذا القيد إلى مسودة لتعديله؟'))) return
+    const r = await run(() => post(`/journal-entries/${e.id}/withdraw/`), t('Withdrawn to draft', 'تم سحبه إلى مسودة'))
+    if (r) { onChanged(); setE(r) }
+  }
 
   return (
     <Modal wide title={<>{e?.number || (e ? t(`Draft entry #${e.id}`, `مسودة قيد #${e.id}`) : t('New journal entry', 'قيد يومية جديد'))} {e && <StateBadge state={e.state} />}</>} onClose={onClose}
       footer={<>
         {e && editable && can('ledger.entry.create') && <button className="danger" onClick={remove}>{t('Delete draft', 'حذف المسودة')}</button>}
+        {e?.state === 'to_approve' && e.created_by === me?.id && <button onClick={withdraw}>{t('Withdraw to draft', 'سحب إلى مسودة')}</button>}
         {(e?.state === 'to_approve' || e?.state === 'approved') && can('ledger.entry.create') && <button className="danger" onClick={cancel}>{t('Cancel entry', 'إلغاء القيد')}</button>}
         <span style={{ flex: 1 }} />
         {e?.state === 'posted' && !e.reversed_by && !e.reversal_of && !e.source_type && can('ledger.entry.reverse') && <button onClick={reverse}>{t('Reverse entry', 'عكس القيد')}</button>}
@@ -157,8 +169,15 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
           <span className={diff === 0 && totD ? 'ok' : 'bad'}>{diff === 0 && totD ? t('✓ Balanced', '✓ متوازن') : t(`Out of balance ${money(diff)}`, `غير متوازن ${money(diff)}`)}</span>
         </div>
       </div>
-      {e?.state === 'posted' && <div className="kv"><dt>{t('Posted by', 'رحَّله')}</dt><dd>{e.posted_by_name} · {new Date(e.posted_at).toLocaleString()}</dd><dt>{t('Prepared by', 'أعدَّه')}</dt><dd>{e.created_by_name}</dd>
-        {foreign && <><dt>{t('Base amount', 'المبلغ بالعملة الأساسية')}</dt><dd>{t(`${money(e.total_debit, company?.base_currency)} at rate ${num(e.rate)}`, `${money(e.total_debit, company?.base_currency)} بسعر صرف ${num(e.rate)}`)}</dd></>}</div>}
+      {e && <div className="kv">
+        <dt>{t('Prepared by', 'أعدَّه')}</dt><dd>{e.created_by_name}</dd>
+        {/* FC's 2026-12-16 transaction-test report, open item #12: show the approver here instead
+            of making reviewers open the audit trail to see who approved. */}
+        {e.approved_by_name && <><dt>{t('Approved by', 'اعتمده')}</dt><dd>{e.approved_by_name} · {new Date(e.approved_at).toLocaleString()}</dd></>}
+        {e.state === 'posted' && <dt>{t('Posted by', 'رحَّله')}</dt>}
+        {e.state === 'posted' && <dd>{e.posted_by_name} · {new Date(e.posted_at).toLocaleString()}</dd>}
+        {e.state === 'posted' && foreign && <><dt>{t('Base amount', 'المبلغ بالعملة الأساسية')}</dt><dd>{t(`${money(e.total_debit, company?.base_currency)} at rate ${num(e.rate)}`, `${money(e.total_debit, company?.base_currency)} بسعر صرف ${num(e.rate)}`)}</dd></>}
+      </div>}
     </Modal>
   )
 }

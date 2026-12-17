@@ -180,11 +180,13 @@ def test_imprest_ordinary_journals_are_unaffected(env):
     imprest_policy is set to."""
     env.c.accounting.imprest_policy = "block"
     env.c.accounting.save()
-    specs = [gl.LineSpec(account=env.A["110110"], debit=D("999999")), gl.LineSpec(account=env.A["320102"],
-                                                                                   credit=D("999999"))]
+    # Kept under the "Large manual journal -> Controller" approval rule's 100,000 threshold (see
+    # setup_company.py) so this posts outright, same as the other amounts in this file.
+    specs = [gl.LineSpec(account=env.A["110110"], debit=D("40000")), gl.LineSpec(account=env.A["320102"],
+                                                                                  credit=D("40000"))]
     entry = gl.create_entry(env.c, env.J["GEN"], env.d(1, 10), specs, user=env.accountant)
     gl.post_entry(entry, env.accountant)  # no imprest journal involved -- no error, even unattached
-    assert gl.account_balance(env.c, env.A["110110"], env.d(1, 10)) == D("999999")
+    assert gl.account_balance(env.c, env.A["110110"], env.d(1, 10)) == D("40000")
 
 
 def test_petty_cash_register_reports_custodian_and_replenish_trigger(env):

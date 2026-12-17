@@ -107,6 +107,41 @@ def test_cancel_entry_from_to_approve_also_cancels_the_pending_approval_request(
     assert req.state == "cancelled"
 
 
+def test_withdraw_entry_returns_it_to_draft_for_its_own_preparer(env):
+    # FC's 2026-12-16 transaction-test report, open item #8: the preparer should be able to pull
+    # their own entry back out of approval to fix a mistake, without needing a level-3+ user.
+    e = gl.post_entry(entry(env, "520201", "110110", 200000, user=env.accountant), env.accountant)
+    assert e.state == "to_approve"
+    from apps.approvals.models import ApprovalRequest
+    req = ApprovalRequest.objects.get(document_type="journal_entry", document_id=e.pk)
+    assert req.state == "pending"
+
+    with pytest.raises(BusinessError, match="Only the person who submitted"):
+        gl.withdraw_entry(e, env.controller)  # not the preparer
+
+    withdrawn = gl.withdraw_entry(e, env.accountant)
+    assert withdrawn.state == "draft"
+    req.refresh_from_db()
+    assert req.state == "cancelled"
+
+    with pytest.raises(BusinessError, match="cannot be withdrawn"):
+        gl.withdraw_entry(withdrawn, env.accountant)  # no longer to_approve
+
+
+def test_approved_by_is_exposed_on_the_entry(env, api):
+    e = gl.post_entry(entry(env, "520201", "110110", 200000, user=env.accountant), env.accountant)
+    assert e.state == "to_approve"
+    from apps.approvals.models import ApprovalRequest
+    from apps.approvals.services import decide
+    req = ApprovalRequest.objects.get(document_type="journal_entry", document_id=e.pk)
+    decide(req, env.controller, True)
+    cl = api(env.accountant)
+    r = cl.get(f"/api/journal-entries/{e.pk}/")
+    assert r.status_code == 200
+    assert r.data["approved_by_name"] == "controller"
+    assert r.data["approved_at"]
+
+
 # FC screen-review item #4 (2026-12-13): coa.py's own module docstring already documents a
 # 4-level chart of accounts -- Account.clean() now enforces it.
 def test_account_depth_capped_at_four_levels(api, env):
