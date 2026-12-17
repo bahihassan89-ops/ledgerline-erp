@@ -48,6 +48,65 @@ def test_group_account_and_control_account_rejected(env):
     assert "control account" in str(ex.value.details)
 
 
+def test_control_account_entry_rejected_before_it_can_ever_reach_approval(env):
+    # FC's 2026-12-16 transaction-test report, item #2: previously, a manual entry on a control
+    # account could be approved -- post_entry()'s validation only ran once something actually
+    # tried to post it, after approval -- and then get permanently stuck "approved" with nothing
+    # able to post it (this is exactly what happened to draft #659 in the trial environment).
+    # post_entry() now validates (including this control-account check) *before* the entry is ever
+    # sent for approval, so it's rejected immediately and never reaches "to_approve" at all.
+    e = entry(env, "110201", "410101", 200000)  # AR control account, above the approval threshold
+    with pytest.raises(BusinessError) as ex:
+        gl.post_entry(e, env.accountant)
+    assert "control account" in str(ex.value.details)
+    e.refresh_from_db()
+    assert e.state == "draft"
+    from apps.approvals.models import ApprovalRequest
+    assert not ApprovalRequest.objects.filter(document_type="journal_entry", document_id=e.pk).exists()
+
+
+def test_closed_period_entry_rejected_before_it_can_ever_reach_approval(env):
+    # Same item #2, for the other half of the fix: an entry dated into a closed period with no
+    # approved override must also be rejected before it is ever sent for approval.
+    p = FiscalPeriod.objects.get(company=env.c, start_date=env.d(2, 1))
+    gl.set_period_state(p, PeriodState.CLOSED, env.controller)
+    e = entry(env, "520201", "110110", 200000, on=env.d(2, 10))  # above the approval threshold
+    with pytest.raises(BusinessError, match="Submit a posting-override request"):
+        gl.post_entry(e, env.controller)
+    e.refresh_from_db()
+    assert e.state == "draft"
+    from apps.approvals.models import ApprovalRequest
+    assert not ApprovalRequest.objects.filter(document_type="journal_entry", document_id=e.pk).exists()
+
+
+def test_cancel_entry_clears_a_stuck_approved_entry(env):
+    # FC's report, item #2/#3: the escape hatch for an entry that slipped through approval while
+    # unpostable (as draft #659 did, before this fix existed) -- nothing else can move an entry
+    # out of "approved", so this is the only way to clear one.
+    e = entry(env, "520201", "110110", 10)
+    e.state = "approved"  # simulate a pre-existing stuck entry
+    e.save(update_fields=["state"])
+    with pytest.raises(BusinessError, match="reason"):
+        gl.cancel_entry(e, env.controller, reason="")
+    cancelled = gl.cancel_entry(e, env.controller, reason="stuck on a control account, cannot post")
+    assert cancelled.state == "cancelled"
+    with pytest.raises(BusinessError, match="cannot be cancelled"):
+        gl.cancel_entry(cancelled, env.controller, reason="again")
+
+
+def test_cancel_entry_from_to_approve_also_cancels_the_pending_approval_request(env):
+    e = gl.post_entry(entry(env, "520201", "110110", 200000), env.accountant)  # triggers approval
+    assert e.state == "to_approve"
+    from apps.approvals.models import ApprovalRequest
+    req = ApprovalRequest.objects.get(document_type="journal_entry", document_id=e.pk)
+    assert req.state == "pending"
+    gl.cancel_entry(e, env.accountant, reason="entered by mistake")
+    e.refresh_from_db()
+    assert e.state == "cancelled"
+    req.refresh_from_db()
+    assert req.state == "cancelled"
+
+
 # FC screen-review item #4 (2026-12-13): coa.py's own module docstring already documents a
 # 4-level chart of accounts -- Account.clean() now enforces it.
 def test_account_depth_capped_at_four_levels(api, env):
@@ -139,6 +198,37 @@ def test_closed_and_locked_periods(env):
         gl.post_entry(entry(env, "520201", "110110", 10, on=env.d(2, 11)), env.cfo)
     with pytest.raises(BusinessError, match="cannot be reopened"):
         gl.set_period_state(p, PeriodState.OPEN, env.cfo)
+
+
+def test_closed_period_cannot_be_reopened_directly(env):
+    # FC's 2026-12-16 transaction-test report, item #1: reopening a CLOSED period used to need
+    # only ledger.period.close -- the same permission that closed it -- so the same Controller
+    # could reopen and post into it alone, with no second approval or recorded reason. Now it goes
+    # through the same maker-checker flow a LOCKED period already used.
+    p = FiscalPeriod.objects.get(company=env.c, start_date=env.d(2, 1))
+    gl.set_period_state(p, PeriodState.CLOSED, env.controller)
+    with pytest.raises(BusinessError, match="cannot be reopened"):
+        gl.set_period_state(p, PeriodState.OPEN, env.controller)
+    p.refresh_from_db()
+    assert p.state == PeriodState.CLOSED
+
+    req = gl.request_period_reopen(p, env.controller, reason="correcting a misposted entry")
+    assert req.state == "to_approve"
+    p.refresh_from_db()
+    assert p.state == PeriodState.CLOSED  # untouched until applied
+
+    from apps.approvals.models import ApprovalRequest
+    from apps.approvals.services import decide
+
+    approval = ApprovalRequest.objects.get(document_id=req.pk, document_type="period_reopen")
+    with pytest.raises(BusinessError, match="Segregation"):
+        decide(approval, env.controller, True)  # the maker cannot approve their own request
+    decide(approval, env.cfo, True)
+    req.refresh_from_db()
+    assert req.state == "approved"
+
+    p2 = gl.apply_period_reopen(req, env.cfo)
+    assert p2.state == PeriodState.OPEN
 
 
 # FC screen-review item #6 (2026-12-13): the ClosedPeriodPostingRequest this override consumed

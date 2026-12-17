@@ -401,10 +401,11 @@ class TaxRateChangeRequest(CompanyScoped):
 
 @audited
 class PeriodReopenRequest(CompanyScoped):
-    """The maker-checker 'document' for reopening a LOCKED fiscal period (item #8 / FC's Section
-    17 item 4 and Section 3 review): a Controller (ledger.period.close) may propose reopening a
-    locked period with a recorded reason, but it only takes effect once a second, CFO/CEO-level
-    approver clears it via the generic apps.approvals flow. See
+    """The maker-checker 'document' for reopening a LOCKED or CLOSED fiscal period (item #8 / FC's
+    Section 17 item 4 and Section 3 review; extended to CLOSED periods per FC's 2026-12-16
+    transaction-test report, item #1): a Controller (ledger.period.close) may propose reopening a
+    locked or closed period with a recorded reason, but it only takes effect once a second,
+    CFO/CEO-level approver clears it via the generic apps.approvals flow. See
     apps.ledger.services.request_period_reopen / apply_period_reopen."""
     period = models.ForeignKey(FiscalPeriod, on_delete=models.PROTECT, related_name="reopen_requests")
     from_state = models.CharField(max_length=8, choices=PeriodState.choices)

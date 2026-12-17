@@ -266,6 +266,59 @@ def test_period_reopen_request_flow_via_api(eg):
     assert period.state == PeriodState.OPEN
 
 
+def test_closed_period_reopen_request_flow_via_api(eg):
+    # FC's 2026-12-16 transaction-test report, item #1: reopening a CLOSED period used to need
+    # only ledger.period.close -- the same permission that closed it -- so the same Controller who
+    # closed a period could reopen it alone, with no approval or reason, and then post into it.
+    # Now a CLOSED period goes through the same maker-checker reopen flow a LOCKED one already did.
+    from apps.ledger import services as gl
+    from apps.ledger.models import FiscalPeriod, PeriodState
+
+    controller = make_user(eg.c, "eg_ctrl5", "Financial Controller")
+    period = FiscalPeriod.objects.filter(company=eg.c).order_by("start_date").first()
+    gl.set_period_state(period, PeriodState.CLOSED, controller)
+
+    ctrl_cl = client(eg, controller)
+    cfo_cl = client(eg, eg.cfo)
+
+    # The old direct path -- the exact bypass the FC's test found -- is now blocked outright.
+    r = ctrl_cl.post(f"/api/fiscal-periods/{period.pk}/set_state/", {"state": "open"}, format="json")
+    assert r.status_code == 422 and "reopen request" in r.content.decode(), r.content[:300]
+    period.refresh_from_db()
+    assert period.state == PeriodState.CLOSED
+
+    r = ctrl_cl.post(f"/api/fiscal-periods/{period.pk}/request-reopen/",
+                     {"reason": "late vendor bill discovered after close"}, format="json")
+    assert r.status_code == 202, r.content[:300]
+    req_id = r.data["request"]["id"]
+    assert r.data["request"]["state"] == "to_approve"
+    period.refresh_from_db()
+    assert period.state == PeriodState.CLOSED  # untouched until applied
+
+    # The frontend's "awaiting apply" list for this request type (Periods() in Admin.tsx).
+    r = ctrl_cl.get("/api/fiscal-periods/reopen-requests/")
+    assert r.status_code == 200
+    row = next(x for x in r.data if x["id"] == req_id)
+    assert row["period_name"] == period.name and row["from_state"] == "closed" and row["state"] == "to_approve"
+
+    from apps.approvals.models import ApprovalRequest
+    approval_id = ApprovalRequest.objects.get(document_id=req_id, document_type="period_reopen").pk
+    r = ctrl_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 422 and "Segregation" in r.content.decode(), r.content[:300]
+
+    r = cfo_cl.post(f"/api/approval-requests/{approval_id}/approve/")
+    assert r.status_code == 200, r.content[:300]
+
+    r = ctrl_cl.get("/api/fiscal-periods/reopen-requests/")
+    row = next(x for x in r.data if x["id"] == req_id)
+    assert row["state"] == "approved"
+
+    r = cfo_cl.post("/api/fiscal-periods/apply-reopen/", {"request": req_id}, format="json")
+    assert r.status_code == 200, r.content[:300]
+    period.refresh_from_db()
+    assert period.state == PeriodState.OPEN
+
+
 def test_company_settings_change_request_flow_via_api(eg):
     # Item #8 continued: EVERY field on Company (not just lock_date) now goes through the same
     # mandatory second-approval flow when edited via /api/company/current/.

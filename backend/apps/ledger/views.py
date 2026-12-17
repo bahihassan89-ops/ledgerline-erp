@@ -10,8 +10,6 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.approvals.models import DocumentType
-from apps.approvals.services import ensure_approved
 from apps.core.api import CompanyReadOnlyViewSet, CompanyViewSet
 from apps.core.exceptions import BusinessError
 from apps.core.models import Branch
@@ -170,6 +168,7 @@ class FiscalPeriodViewSet(CompanyReadOnlyViewSet):
     serializer_class = FiscalPeriodSerializer
     perms = {"list": "ledger.entry.view", "set_state": ["ledger.period.close", "ledger.period.lock"],
              "request_reopen": "ledger.period.close", "apply_reopen": "ledger.period.close",
+             "reopen_requests": "ledger.period.close",
              "request_closed_posting": "ledger.period.post_closed"}
     http_method_names = ["get", "post", "head", "options"]
     filterset_fields = ["fiscal_year", "state"]
@@ -199,6 +198,18 @@ class FiscalPeriodViewSet(CompanyReadOnlyViewSet):
         p = services.apply_period_reopen(req, request.user)
         return Response(FiscalPeriodSerializer(p).data)
 
+    @action(detail=False, methods=["get"], url_path="reopen-requests")
+    def reopen_requests(self, request):
+        """So the frontend has somewhere to show a period-reopen request and offer Apply once it
+        clears approval -- apply_reopen above had no caller before this (same pre-existing gap as
+        CompanyViewSet.settings_change_requests / apply_settings_change had: approval only flips
+        the request's own state, it never applies anything). Surfaced by the 2026-12-16
+        transaction-test report making CLOSED-period reopening, which goes through this same
+        request/apply flow, a real test case rather than a rarely-used LOCKED-period path."""
+        qs = (PeriodReopenRequest.objects.filter(company=self.company).select_related("period")
+             .order_by("-created_at")[:20])
+        return Response(PeriodReopenRequestSerializer(qs, many=True).data)
+
     @action(detail=True, methods=["post"], url_path="request-closed-posting")
     def request_closed_posting(self, request, pk=None):
         # Item #9 (FC's Section 17 item 4 review continued): posting into a CLOSED period now
@@ -216,7 +227,8 @@ class JournalEntryViewSet(CompanyViewSet):
                 .prefetch_related("lines__account", "lines__partner"))
     serializer_class = JournalEntrySerializer
     perms = {"list": "ledger.entry.view", "create": "ledger.entry.create", "update": "ledger.entry.create",
-             "destroy": "ledger.entry.create", "post": "ledger.entry.post", "reverse": "ledger.entry.reverse"}
+             "destroy": "ledger.entry.create", "post": "ledger.entry.post", "reverse": "ledger.entry.reverse",
+             "cancel": "ledger.entry.create"}
     filterset_fields = {"state": ["exact"], "journal": ["exact"], "date": ["gte", "lte", "exact"],
                         "source_type": ["exact"]}
     search_fields = ["number", "reference", "narration"]
@@ -289,12 +301,14 @@ class JournalEntryViewSet(CompanyViewSet):
     @action(detail=True, methods=["post"])
     def post(self, request, pk=None):
         entry = self.get_object()
-        amount = entry.lines.aggregate(t=Sum("debit"))["t"] or 0
-        if entry.is_manual and not ensure_approved(self.company, DocumentType.JOURNAL_ENTRY, entry, amount,
-                                                   request.user):
-            return Response(self.get_serializer(JournalEntry.objects.get(pk=entry.pk)).data, status=202)
+        # post_entry() now validates the entry fully -- including the control-account and
+        # closed/locked-period checks -- before sending it for approval, and only then opens the
+        # approval request and returns it in "to_approve" state (FC screen-review item #2,
+        # 2026-12-16 transaction-test report). Still 202 (not 200) while that's its state, so the
+        # frontend keeps showing "sent for approval" rather than "posted".
         entry = services.post_entry(entry, request.user)
-        return Response(self.get_serializer(entry).data)
+        status = 202 if entry.state == EntryState.TO_APPROVE else 200
+        return Response(self.get_serializer(entry).data, status=status)
 
     @action(detail=True, methods=["post"])
     def reverse(self, request, pk=None):
@@ -302,6 +316,12 @@ class JournalEntryViewSet(CompanyViewSet):
         rev = services.reverse_entry(entry, request.user, parse_date(request.data.get("date")),
                                      request.data.get("reason", ""))
         return Response(self.get_serializer(rev).data, status=201)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        entry = self.get_object()
+        entry = services.cancel_entry(entry, request.user, request.data.get("reason", ""))
+        return Response(self.get_serializer(entry).data)
 
 
 class AccountingSettingsView(APIView):

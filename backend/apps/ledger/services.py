@@ -120,7 +120,12 @@ def find_period(company, on_date) -> FiscalPeriod:
     return period
 
 
-def check_posting_date(company, on_date, user, *, closing=False, entry=None) -> FiscalPeriod:
+def check_posting_date(company, on_date, user, *, closing=False, entry=None, dry_run=False) -> FiscalPeriod:
+    """`dry_run=True` validates everything (including whether an approved closed-period override
+    exists) without consuming that override or recording the future-date audit warning -- used by
+    post_entry() to check an entry's posting date *before* sending it for approval (FC screen-
+    review item #2, 2026-12-16 transaction-test report), so the override is only ever actually
+    consumed by a real post."""
     if company.lock_date and on_date <= company.lock_date:
         raise BusinessError(f"Books are locked up to {company.lock_date}.", "lock_date")
     period = find_period(company, on_date)
@@ -135,7 +140,7 @@ def check_posting_date(company, on_date, user, *, closing=False, entry=None) -> 
         # Item #9 (FC's Section 17 item 4 review continued): holding ledger.period.post_closed is
         # no longer enough by itself -- a second, CFO/CEO-level approver must also have cleared a
         # ClosedPeriodPostingRequest for this period first (see request_closed_period_posting).
-        # Each approved request authorises exactly one posting; it's consumed here.
+        # Each approved request authorises exactly one posting; it's consumed here (unless dry_run).
         override = (ClosedPeriodPostingRequest.objects.select_for_update()
                    .filter(company=company, period=period, state="approved").order_by("created_at").first())
         if not override:
@@ -143,14 +148,15 @@ def check_posting_date(company, on_date, user, *, closing=False, entry=None) -> 
                 f"Period {period.name} is closed. Submit a posting-override request with a reason first -- "
                 "it needs a second, CFO/CEO-level approval before anything can post into it.",
                 "period_closed_needs_approval")
-        override.state = "done"
-        override.consumed_by = user
-        override.consumed_at = timezone.now()
-        # FC screen-review item #6 (2026-12-13): record which entry this override actually
-        # authorised, so reports.post_close_entries() can list real postings, not just requests.
-        override.entry = entry
-        override.save(update_fields=["state", "consumed_by", "consumed_at", "entry"])
-        audit.record("consume_closed_period_posting", override, {"period": period.pk}, company_id=company.pk)
+        if not dry_run:
+            override.state = "done"
+            override.consumed_by = user
+            override.consumed_at = timezone.now()
+            # FC screen-review item #6 (2026-12-13): record which entry this override actually
+            # authorised, so reports.post_close_entries() can list real postings, not just requests.
+            override.entry = entry
+            override.save(update_fields=["state", "consumed_by", "consumed_at", "entry"])
+            audit.record("consume_closed_period_posting", override, {"period": period.pk}, company_id=company.pk)
     # Item #36 -- future-dated document control, opt-in per company (default "allow" leaves prior
     # behaviour untouched). Checked after the existing lock/period rules so those take precedence.
     settings = getattr(company, "accounting", None)
@@ -159,8 +165,9 @@ def check_posting_date(company, on_date, user, *, closing=False, entry=None) -> 
         if policy == "block":
             raise BusinessError(f"Document dated {on_date} is in the future; future-dated postings are "
                                 "blocked by company policy.", "future_dated")
-        audit.record("future_dated_posting_warning", None, {"date": str(on_date)}, company_id=company.pk,
-                     object_type="ledger.journalentry")
+        if not dry_run:
+            audit.record("future_dated_posting_warning", None, {"date": str(on_date)}, company_id=company.pk,
+                         object_type="ledger.journalentry")
     return period
 
 
@@ -286,11 +293,18 @@ def _check_intercompany_reconciled(company, as_of):
 def set_period_state(period, state, user, *, force_reopen=False):
     """`force_reopen` is only ever passed True by apply_period_reopen() below, once a
     PeriodReopenRequest has cleared the generic approval flow -- never from a view, so a locked
-    period can still never be reopened by a single actor (item #8 / FC's Section 3 and Section 17
-    item 4 review)."""
+    *or closed* period can still never be reopened by a single actor (item #8 / FC's Section 3
+    and Section 17 item 4 review; extended to CLOSED periods per FC's 2026-12-16 transaction-test
+    report, item #1 -- reopening a CLOSED period used to need only ledger.period.close, the same
+    permission that closed it, so the same Controller could reopen and post into it alone, with
+    no second approval or recorded reason)."""
     perms = user.permissions_for(period.company_id)
     if period.state == PeriodState.LOCKED and not force_reopen:
-        raise BusinessError("A locked period cannot be reopened. Submit a reopen request instead.", "period_locked")
+        raise BusinessError("A locked period cannot be reopened directly. Submit a reopen request instead.",
+                            "period_locked")
+    if period.state == PeriodState.CLOSED and state == PeriodState.OPEN and not force_reopen:
+        raise BusinessError("A closed period cannot be reopened directly. Submit a reopen request instead.",
+                            "period_closed")
     need = "ledger.period.lock" if state == PeriodState.LOCKED else "ledger.period.close"
     if need not in perms:
         raise BusinessError(f"Missing permission: {need}", "forbidden")
@@ -315,12 +329,13 @@ def set_period_state(period, state, user, *, force_reopen=False):
 
 @transaction.atomic
 def request_period_reopen(period, user, *, reason=""):
-    """Open a maker-checker request to reopen a LOCKED period (item #8, FC's Section 3 and
-    Section 17 item 4 review). The maker still needs ledger.period.close; the period only
-    actually reopens once a second, CFO/CEO-level approver clears it -- see
-    apply_period_reopen() and set_period_state()'s force_reopen guard."""
-    if period.state != PeriodState.LOCKED:
-        raise BusinessError("Only a locked period can be reopened.", "not_locked")
+    """Open a maker-checker request to reopen a LOCKED or CLOSED period (item #8, FC's Section 3
+    and Section 17 item 4 review; extended to CLOSED periods per FC's 2026-12-16 transaction-test
+    report, item #1). The maker still needs ledger.period.close; the period only actually reopens
+    once a second, CFO/CEO-level approver clears it -- see apply_period_reopen() and
+    set_period_state()'s force_reopen guard."""
+    if period.state not in (PeriodState.LOCKED, PeriodState.CLOSED):
+        raise BusinessError("Only a locked or closed period can be reopened.", "not_reopenable")
     if "ledger.period.close" not in user.permissions_for(period.company_id):
         raise BusinessError("Missing permission: ledger.period.close", "forbidden")
     req = PeriodReopenRequest.objects.create(
@@ -333,8 +348,8 @@ def request_period_reopen(period, user, *, reason=""):
 
 @transaction.atomic
 def apply_period_reopen(req, user):
-    """Reopen the period onto OPEN -- the only path that may ever move a LOCKED period, and only
-    once `req` has cleared approval."""
+    """Reopen the period onto OPEN -- the only path that may ever move a LOCKED or CLOSED period
+    back to OPEN, and only once `req` has cleared approval."""
     if req.state != "approved":
         raise BusinessError("This reopen request must be approved before it can be applied.", "not_approved")
     period = set_period_state(req.period, PeriodState.OPEN, user, force_reopen=True)
@@ -420,6 +435,8 @@ def replace_lines(entry, lines):
 def post_entry(entry, user, *, allow_control=False, closing=False) -> JournalEntry:
     entry = JournalEntry.objects.select_for_update().select_related("journal", "company").get(pk=entry.pk)
     company = entry.company
+    if entry.state == EntryState.TO_APPROVE:
+        raise BusinessError("This document is waiting for approval.", "awaiting_approval")
     if entry.state not in (EntryState.DRAFT, EntryState.APPROVED):
         raise BusinessError(f"Entry {entry} cannot be posted from state '{entry.state}'.", "not_draft")
     if not entry.journal.active:
@@ -477,6 +494,18 @@ def post_entry(entry, user, *, allow_control=False, closing=False) -> JournalEnt
     if errors:
         raise BusinessError("The entry cannot be posted.", "invalid_entry", {"errors": errors})
     check_imprest(entry, lines, user)
+    # FC screen-review item #2 (2026-12-16 transaction-test report): validate the posting date --
+    # including the closed/locked-period rules -- *before* the entry is ever sent for approval,
+    # not only when it is actually posted. Previously these checks (and the ones above) ran only
+    # once an approver had already cleared the entry, so an entry on a tax control account, or
+    # dated into a closed period with no override, could be approved and then get permanently
+    # stuck in "approved" with nothing able to post it (see cancel_entry() for the escape hatch).
+    # dry_run=True: must not yet consume a closed-period override -- only the real post below does.
+    check_posting_date(company, entry.date, user, closing=closing, entry=entry, dry_run=True)
+
+    if (entry.state == EntryState.DRAFT and entry.is_manual
+            and not ensure_approved(company, DocumentType.JOURNAL_ENTRY, entry, total_debit, user)):
+        return JournalEntry.objects.get(pk=entry.pk)  # now "to_approve"
 
     period = check_posting_date(company, entry.date, user, closing=closing, entry=entry)
     fy = period.fiscal_year
@@ -531,6 +560,31 @@ def reverse_entry(entry, user, on_date=None, reason="", *, allow_source=False) -
     from apps.integrations.events import emit
     emit(entry.company, "journal_entry.reversed", {"id": entry.pk, "number": entry.number, "reversal": rev.number})
     return rev
+
+
+@transaction.atomic
+def cancel_entry(entry, user, reason="") -> JournalEntry:
+    """Clear an entry stuck in TO_APPROVE or APPROVED without ever posting it. Added per FC's
+    2026-12-16 transaction-test report (item #2/#3): post_entry() now validates an entry fully
+    before it is ever sent for approval, but older or otherwise-unanticipated cases can still slip
+    an unpostable entry past approval (as draft #659 did, approved on a tax control account before
+    this fix existed) -- this is the only way to clear one of those, since nothing else can move
+    an entry out of "approved". A DRAFT entry is deleted outright instead (see perform_destroy);
+    a POSTED entry is permanent and must go through reverse_entry() instead."""
+    entry = JournalEntry.objects.select_for_update().get(pk=entry.pk)
+    if entry.state not in (EntryState.TO_APPROVE, EntryState.APPROVED):
+        raise BusinessError(f"Entry {entry} cannot be cancelled from state '{entry.state}'.", "not_cancellable")
+    if not reason:
+        raise BusinessError("Please give a reason for cancelling.", "comment_required")
+    old_state = entry.state
+    entry.state = EntryState.CANCELLED
+    entry.save(update_fields=["state"])
+    from apps.approvals.models import ApprovalRequest
+    ApprovalRequest.objects.filter(company=entry.company, document_type=DocumentType.JOURNAL_ENTRY,
+                                   document_id=entry.pk, state=ApprovalRequest.State.PENDING).update(
+        state=ApprovalRequest.State.CANCELLED)
+    audit.record("cancel", entry, {"from_state": old_state, "reason": reason})
+    return entry
 
 
 def settings_for(company) -> AccountingSettings:

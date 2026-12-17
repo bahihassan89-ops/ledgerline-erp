@@ -58,7 +58,13 @@ export function Periods() {
   const { can } = useAuth()
   const { t } = useLang()
   const { data, error, reload } = useFetch<any[]>('/fiscal-years/')
-  const { run } = useAction()
+  // Item #8 continued: approving a reopen request only flips its own state -- it never reopens
+  // the period. Without this list there was no way to find and apply an approved reopen request
+  // at all (the same pre-existing gap SettingsChangeRequests below fixes for settings changes);
+  // only became load-bearing once CLOSED-period reopening started going through this same flow
+  // (FC's 2026-12-16 transaction-test report, item #1).
+  const { data: reopens, reload: reloadReopens } = useFetch<any[]>('/fiscal-periods/reopen-requests/')
+  const { run, busy } = useAction()
   const [closing, setClosing] = useState<number | null>(null)
   const setState = async (p: any, state: string) => {
     if (state === 'locked' && !window.confirm(t(`Lock ${p.name}? This is permanent: nobody can post into it again.`, `قفل ${p.name}؟ هذا إجراء نهائي: لن يتمكن أحد من الترحيل فيه مرة أخرى.`))) return
@@ -74,11 +80,16 @@ export function Periods() {
     const reason = window.prompt(t('Reason for year-end close (recorded for audit):', 'سبب إقفال نهاية السنة (يُسجَّل للمراجعة):')) ?? ''
     if (await run(() => post(`/fiscal-years/${fy.id}/close_year/`, { reason }), t('Year-end close requested — pending approval', 'تم طلب إقفال نهاية السنة — بانتظار الاعتماد'))) reload()
   }
-  // Item #8 continued: a LOCKED period can no longer be reopened directly -- this opens the same
+  // Item #8 continued: a LOCKED or CLOSED period can no longer be reopened directly (extended to
+  // CLOSED periods per FC's 2026-12-16 transaction-test report, item #1) -- this opens the same
   // kind of maker-checker request, applied later once a second approver clears it.
   const requestReopen = async (p: any) => {
     const reason = window.prompt(t(`Reason for reopening ${p.name} (recorded for audit):`, `سبب إعادة فتح ${p.name} (يُسجَّل للمراجعة):`)) ?? ''
-    if (await run(() => post(`/fiscal-periods/${p.id}/request-reopen/`, { reason }), t('Reopen requested — pending approval', 'تم طلب إعادة الفتح — بانتظار الاعتماد'))) reload()
+    if (await run(() => post(`/fiscal-periods/${p.id}/request-reopen/`, { reason }), t('Reopen requested — pending approval', 'تم طلب إعادة الفتح — بانتظار الاعتماد'))) { reload(); reloadReopens() }
+  }
+  const applyReopen = async (r: any) => {
+    if (!window.confirm(t(`Reopen ${r.period_name} now? This takes effect immediately.`, `إعادة فتح ${r.period_name} الآن؟ سيصبح هذا نافذًا فورًا.`))) return
+    if (await run(() => post('/fiscal-periods/apply-reopen/', { request: r.id }), t('Period reopened', 'تمت إعادة فتح الفترة'))) { reload(); reloadReopens() }
   }
   // Item #9 (FC's Section 17 item 4 review continued): holding ledger.period.post_closed is no
   // longer enough on its own to post into a CLOSED period -- a second, CFO/CEO-level approval
@@ -102,11 +113,22 @@ export function Periods() {
             { key: 'state', title: t('State', 'الحالة'), render: (p) => <StateBadge state={p.state} /> },
             { key: 'a', title: '', render: (p) => <div className="row" style={{ justifyContent: 'flex-end' }}>
               {p.state === 'open' && can('ledger.period.close') && <button className="sm" onClick={() => setState(p, 'closed')}>{t('Close', 'إقفال')}</button>}
-              {p.state === 'closed' && can('ledger.period.close') && <button className="sm" onClick={() => setState(p, 'open')}>{t('Reopen', 'إعادة فتح')}</button>}
+              {p.state === 'closed' && can('ledger.period.close') && <button className="sm" onClick={() => requestReopen(p)}>{t('Request reopen', 'طلب إعادة فتح')}</button>}
               {p.state === 'closed' && can('ledger.period.post_closed') && <button className="sm" onClick={() => requestClosedPosting(p)}>{t('Request posting override', 'طلب تجاوز الترحيل')}</button>}
               {p.state === 'locked' && can('ledger.period.close') && <button className="sm" onClick={() => requestReopen(p)}>{t('Request reopen', 'طلب إعادة فتح')}</button>}
               {p.state !== 'locked' && can('ledger.period.lock') && <button className="sm danger" onClick={() => setState(p, 'locked')}>{t('Lock', 'قفل')}</button>}</div> }]} />
         </div>))}</div>
+      {!!reopens?.length && <div className="stack">
+        <h3>{t('Reopen requests', 'طلبات إعادة الفتح')}</h3>
+        <DataTable rows={reopens} cols={[
+          { key: 'created_at', title: t('Requested', 'تاريخ الطلب'), render: (r) => fmtDate(r.created_at) },
+          { key: 'period_name', title: t('Period', 'الفترة') }, { key: 'from_state', title: t('From', 'من') },
+          { key: 'reason', title: t('Reason', 'السبب') },
+          { key: 'state', title: t('Status', 'الحالة'), render: (r) => <StateBadge state={r.state} /> },
+          { key: 'a', title: '', render: (r) => (r.state === 'approved' && can('ledger.period.close'))
+            ? <button type="button" className="sm primary" disabled={busy} onClick={() => applyReopen(r)}>{t('Apply', 'تطبيق')}</button> : null },
+        ]} />
+      </div>}
       {closing && <EntryById id={closing} onClose={() => setClosing(null)} />}
     </>
   )

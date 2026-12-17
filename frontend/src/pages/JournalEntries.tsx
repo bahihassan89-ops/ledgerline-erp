@@ -95,11 +95,21 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
     if (r) { onChanged(); setE(r) }
   }
   const remove = async () => { if (window.confirm(t('Delete this draft?', 'حذف هذه المسودة؟')) && await run(() => del(`/journal-entries/${e.id}/`), t('Draft deleted', 'تم حذف المسودة')) !== undefined) { onChanged(); onClose() } }
+  // FC's 2026-12-16 transaction-test report, item #2/#3: the only way to clear an entry that was
+  // approved but can never post (e.g. on a tax control account, or dated into a closed period
+  // with no override) -- see services.cancel_entry.
+  const cancel = async () => {
+    const reason = window.prompt(t('Reason for cancelling (recorded in the audit trail):', 'سبب الإلغاء (يُسجَّل في سجل المراجعة):'))
+    if (!reason) return
+    const r = await run(() => post(`/journal-entries/${e.id}/cancel/`, { reason }), t('Entry cancelled', 'تم إلغاء القيد'))
+    if (r) { onChanged(); setE(r) }
+  }
 
   return (
     <Modal wide title={<>{e?.number || (e ? t(`Draft entry #${e.id}`, `مسودة قيد #${e.id}`) : t('New journal entry', 'قيد يومية جديد'))} {e && <StateBadge state={e.state} />}</>} onClose={onClose}
       footer={<>
         {e && editable && can('ledger.entry.create') && <button className="danger" onClick={remove}>{t('Delete draft', 'حذف المسودة')}</button>}
+        {(e?.state === 'to_approve' || e?.state === 'approved') && can('ledger.entry.create') && <button className="danger" onClick={cancel}>{t('Cancel entry', 'إلغاء القيد')}</button>}
         <span style={{ flex: 1 }} />
         {e?.state === 'posted' && !e.reversed_by && !e.reversal_of && !e.source_type && can('ledger.entry.reverse') && <button onClick={reverse}>{t('Reverse entry', 'عكس القيد')}</button>}
         {editable && can('ledger.entry.create') && <button disabled={busy} onClick={save}>{t('Save draft', 'حفظ كمسودة')}</button>}
