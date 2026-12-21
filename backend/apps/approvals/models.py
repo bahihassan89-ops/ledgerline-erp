@@ -17,6 +17,13 @@ class DocumentType(models.TextChoices):
     VENDOR_RETURN = "vendor_return", "Vendor debit note (return)"
     PAYMENT = "payment", "Payment"
     JOURNAL_ENTRY = "journal_entry", "Manual journal entry"
+    # Recurring-template postings and reversals get their own document types -- rather than
+    # sharing JOURNAL_ENTRY's threshold -- because both are typically far smaller than a one-off
+    # manual entry and would otherwise never need approval at all (FC's 2026-12-20 transaction-test
+    # report, round 4, "Approval rules": the EGP 40,000 rent template auto-posted; reversals have no
+    # rule at all). See apps.planning.services.run_due and apps.ledger.services.reverse_entry.
+    RECURRING_ENTRY = "recurring_entry", "Recurring entry"
+    REVERSAL = "reversal", "Reversal"
     INVENTORY_COUNT = "inventory_count", "Inventory count adjustment"
     PARTNER_BANK_CHANGE = "partner_bank_change", "Vendor/customer bank-detail change"
     TAX_RATE_CHANGE = "tax_rate_change", "Tax rate change"

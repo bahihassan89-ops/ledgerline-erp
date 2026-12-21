@@ -80,7 +80,12 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
   const body = () => ({ ...h, rate: foreign && h.rate ? h.rate : undefined, lines: lines.filter((l) => l.account && (num(l.debit) || num(l.credit))).map((l) => ({ ...l, debit: l.debit || '0', credit: l.credit || '0' })) })
   const save = async () => {
     const r = await run(() => e ? put(`/journal-entries/${e.id}/`, body()) : post('/journal-entries/', body()), t('Draft saved', 'تم حفظ المسودة'))
-    if (r) { setE(r); onChanged() }
+    if (r) {
+      setE(r); onChanged()
+      // FC's 2026-12-20 transaction-test report, round 4, "Checks at entry": warn right away about
+      // a control-account or closed/locked-period problem, instead of only at submission.
+      for (const w of r.warnings || []) toast(w, 'warn')
+    }
     return r
   }
   const doPost = async () => {

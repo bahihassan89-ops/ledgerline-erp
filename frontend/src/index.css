@@ -208,6 +208,7 @@ table.lines td.tax-required select:invalid, table.lines td.tax-required.tax-miss
 .toast { min-width: 280px; max-width: 420px; padding: 12px 14px; border-radius: 10px; background: var(--nav); color: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); font-size: 13px; white-space: pre-line; }
 .toast.bad { background: #8f1f1f; }
 .toast.ok { background: #0f5e39; }
+.toast.warn { background: #8a5a00; }
 
 /* ---------- login ---------- */
 .login-wrap { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }

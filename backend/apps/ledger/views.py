@@ -276,7 +276,10 @@ class JournalEntryViewSet(CompanyViewSet):
         if v.get("auto_reverse_date"):
             entry.auto_reverse_date = v["auto_reverse_date"]
             entry.save(update_fields=["auto_reverse_date"])
-        return Response(self.get_serializer(entry).data, status=201)
+        # FC's 2026-12-20 transaction-test report, round 4, "Checks at entry": warn the preparer
+        # about a control-account or closed/locked-period problem right away, not only once they
+        # try to submit -- a draft still saves either way.
+        return Response({**self.get_serializer(entry).data, "warnings": services.draft_warnings(entry)}, status=201)
 
     def update(self, request, *args, **kwargs):
         entry = self.get_object()
@@ -304,7 +307,7 @@ class JournalEntryViewSet(CompanyViewSet):
             entry.rate = rate
             services.replace_lines(entry, specs)
         entry.save()
-        return Response(self.get_serializer(entry).data)
+        return Response({**self.get_serializer(entry).data, "warnings": services.draft_warnings(entry)})
 
     def perform_destroy(self, instance):
         if instance.state not in (EntryState.DRAFT,) or instance.source_type:

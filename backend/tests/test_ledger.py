@@ -142,6 +142,50 @@ def test_approved_by_is_exposed_on_the_entry(env, api):
     assert r.data["approved_at"]
 
 
+def test_draft_warnings_flag_a_control_account_without_blocking_the_save(env):
+    # FC's 2026-12-20 transaction-test report, round 4, "Checks at entry": the control-account/
+    # closed-period checks post_entry() enforces at submission should warn the preparer right at
+    # draft-save time too, without ever blocking the save itself.
+    e = entry(env, "110201", "410101", 10)  # AR control account, same as the post_entry() rejection test
+    assert e.state == "draft"  # draft_warnings() must never raise or change state
+    warnings = gl.draft_warnings(e)
+    assert len(warnings) == 1 and "control account" in warnings[0]
+
+
+def test_draft_warnings_flag_a_closed_period_without_blocking_the_save(env):
+    p = FiscalPeriod.objects.get(company=env.c, start_date=env.d(2, 1))
+    gl.set_period_state(p, PeriodState.CLOSED, env.controller)
+    e = entry(env, "520201", "110110", 10, on=env.d(2, 10), user=env.accountant)  # no post_closed permission
+    warnings = gl.draft_warnings(e)
+    assert len(warnings) == 1 and "is closed" in warnings[0]
+
+
+def test_draft_warnings_empty_for_an_ordinary_entry(env):
+    e = entry(env, "520201", "110110", 10)
+    assert gl.draft_warnings(e) == []
+
+
+def test_reversal_above_a_configured_limit_requires_approval(env):
+    # FC's 2026-12-20 transaction-test report, round 4, "Approval rules": none of the company's
+    # approval rules covered reversals at all, so they posted immediately however large.
+    from apps.approvals.models import ApprovalRequest, ApprovalRule
+    ApprovalRule.objects.create(company=env.c, name="Reversal limit", document_type="reversal",
+                               min_amount=50000, approver_levels=[4])
+
+    small = gl.post_entry(entry(env, "520201", "110110", 10000, user=env.accountant), env.accountant)
+    assert small.state == "posted"
+    rev_small = gl.reverse_entry(small, env.accountant)
+    assert rev_small.state == "posted"  # below the reversal-specific threshold -- unaffected
+
+    big = gl.post_entry(entry(env, "520201", "110110", 60000, user=env.controller), env.controller)
+    assert big.state == "posted"
+    rev_big = gl.reverse_entry(big, env.controller)
+    assert rev_big.state == "to_approve"
+    assert not rev_big.number
+    assert ApprovalRequest.objects.filter(document_type="reversal", document_id=rev_big.pk).exists()
+    assert JournalEntry.objects.filter(reversal_of=big).exists()  # already linked -- can't be reversed twice
+
+
 # FC screen-review item #4 (2026-12-13): coa.py's own module docstring already documents a
 # 4-level chart of accounts -- Account.clean() now enforces it.
 def test_account_depth_capped_at_four_levels(api, env):

@@ -16,6 +16,8 @@ DOC_MODELS = {
     DocumentType.VENDOR_RETURN: "billing.Invoice",
     DocumentType.PAYMENT: "billing.Payment",
     DocumentType.JOURNAL_ENTRY: "ledger.JournalEntry",
+    DocumentType.RECURRING_ENTRY: "ledger.JournalEntry",
+    DocumentType.REVERSAL: "ledger.JournalEntry",
     DocumentType.INVENTORY_COUNT: "inventory.InventoryCount",
     DocumentType.PARTNER_BANK_CHANGE: "partners.PartnerBankChangeRequest",
     DocumentType.TAX_RATE_CHANGE: "ledger.TaxRateChangeRequest",

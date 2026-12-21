@@ -3,14 +3,14 @@ import { download, exportXlsx, money, toCSV } from '../lib/format'
 import { useLang } from '../lib/i18n'
 
 // ---------------- toasts ----------------
-type Toast = { id: number; text: string; kind?: 'ok' | 'bad' | '' }
+type Toast = { id: number; text: string; kind?: 'ok' | 'bad' | 'warn' | '' }
 const ToastCtx = createContext<(text: string, kind?: Toast['kind']) => void>(() => {})
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Toast[]>([])
   const push = useCallback((text: string, kind: Toast['kind'] = '') => {
     const id = Date.now() + Math.random()
     setItems((x) => [...x, { id, text, kind }])
-    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === 'bad' ? 9000 : 4000)
+    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === 'bad' || kind === 'warn' ? 9000 : 4000)
   }, [])
   return <ToastCtx.Provider value={push}>{children}<div className="toasts">{items.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div></ToastCtx.Provider>
 }

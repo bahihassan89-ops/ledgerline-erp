@@ -431,6 +431,31 @@ def replace_lines(entry, lines):
     audit.record("update_lines", entry, {"lines": [old_count, len(lines)]})
 
 
+def draft_warnings(entry) -> list:
+    """Non-blocking preview, at draft-save time, of the control-account and closed/locked-period
+    checks post_entry() enforces at submission -- so the preparer sees the problem immediately
+    instead of only once they try to submit (FC's 2026-12-20 transaction-test report, round 4,
+    "Checks at entry"). A draft must stay saveable either way; this never raises."""
+    warnings = []
+    if entry.is_manual:
+        for ln in entry.lines.select_related("account"):
+            acc = ln.account
+            if acc.is_control:
+                tag = f"Line {ln.sequence} ({acc.code})"
+                if acc.account_type in TAX_CONTROL_TYPES:
+                    warnings.append(f"{tag}: '{acc.name}' is a tax control account; post it via tax codes on "
+                                    f"invoices/bills, or a manual entry in the Tax Settlements journal.")
+                else:
+                    warnings.append(f"{tag}: '{acc.name}' is a control account; use invoices/payments/stock "
+                                    f"operations.")
+    try:
+        check_posting_date(entry.company, entry.date, entry.created_by, entry=entry, dry_run=True)
+    except BusinessError as e:
+        if e.code in ("period_locked", "year_closed", "period_closed", "period_closed_needs_approval", "lock_date"):
+            warnings.append(e.message)
+    return warnings
+
+
 @transaction.atomic
 def post_entry(entry, user, *, allow_control=False, closing=False) -> JournalEntry:
     entry = JournalEntry.objects.select_for_update().select_related("journal", "company").get(pk=entry.pk)
@@ -555,6 +580,12 @@ def reverse_entry(entry, user, on_date=None, reason="", *, allow_source=False) -
                        source=(entry.source_type, entry.source_id) if entry.source_type else None)
     rev.reversal_of = entry
     rev.save(update_fields=["reversal_of"])
+    # FC's 2026-12-20 transaction-test report, round 4, "Approval rules": no rule covered
+    # reversals at all -- they posted at once however large. Checked unconditionally here (not
+    # left to post_entry()'s own manual-entry gate) so it also applies to a reversal of a non-
+    # manual document (invoice, bill, ...), which is_manual would otherwise exempt entirely.
+    if not ensure_approved(entry.company, DocumentType.REVERSAL, rev, entry.total_debit, user):
+        return rev  # now "to_approve"; a human posts it once approved (see awaiting_posting())
     rev = post_entry(rev, user, allow_control=True)
     audit.record("reverse", entry, {"reversal": rev.number, "reason": reason})
     from apps.integrations.events import emit

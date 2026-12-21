@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { DataTable, Field, Modal, PageHead, Tabs, useAction } from '../components/ui'
+import { useEffect, useRef, useState } from 'react'
+import { DataTable, Field, Modal, PageHead, StateBadge, Tabs, useAction } from '../components/ui'
 import { get, patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, money } from '../lib/format'
@@ -69,15 +69,43 @@ const ADDRESS_FIELDS: [string, string, string][] = [['governate', 'Governorate',
 function EtaSettings() {
   const { t } = useLang()
   const { data, setData } = useFetch<any>('/eta-settings/')
+  const { data: reqs, reload: reloadReqs } = useFetch<any[]>('/eta-settings-change-requests/')
   const [secret, setSecret] = useState('')
   const [signerToken, setSignerToken] = useState('')
   const { run, busy } = useAction()
+  // FC's 2026-12-20 transaction-test report, round 4, item #13: everything but the two secret
+  // fields already goes through a CFO-approved change request on the backend
+  // (EtaSettingsView.patch() rejects them directly) -- the screen just kept calling that same
+  // direct PATCH for every field and calling it "Save", which both mislabeled the action and
+  // would 400 the moment a non-secret field actually changed. Snapshot the server's copy once so
+  // "Request change" can diff against it to build the request payload.
+  const pristine = useRef<any>(null)
+  useEffect(() => { if (data && !pristine.current) pristine.current = data }, [data])
   if (!data) return null
   const set = (k: string, v: any) => setData({ ...data, [k]: v })
-  const save = async () => {
+  const saveSecret = async () => {
+    const body: any = {}
+    if (secret) body.client_secret = secret
+    if (signerToken) body.signer_token = signerToken
+    if (!Object.keys(body).length) return
+    const r = await run(() => patch('/eta-settings/', body), t('Credentials updated', 'تم تحديث بيانات الاعتماد'))
+    if (r) { setData(r); pristine.current = r; setSecret(''); setSignerToken('') }
+  }
+  const requestChange = async () => {
     const { has_secret, ...b } = data; void has_secret
-    const r = await run(() => patch('/eta-settings/', { ...b, ...(secret ? { client_secret: secret } : {}), ...(signerToken ? { signer_token: signerToken } : {}) }), t('Settings saved', 'تم حفظ الإعدادات'))
-    if (r) { setData(r); setSecret(''); setSignerToken('') }
+    const payload = Object.fromEntries(Object.entries(b).filter(([k, v]) => v !== pristine.current?.[k] && k !== 'id'))
+    if (!Object.keys(payload).length) { if (secret || signerToken) await saveSecret(); return }
+    const reason = window.prompt(t('Reason for this change (recorded for audit; a CFO must approve it):', 'سبب هذا التغيير (يُسجَّل للمراجعة؛ يجب أن يعتمده المدير المالي):')) ?? ''
+    if (!reason) return
+    if (await run(() => post('/eta-settings-change-requests/', { payload, reason }), t('Change requested — pending approval', 'تم طلب التغيير — بانتظار الاعتماد'))) {
+      reloadReqs()
+      if (secret || signerToken) await saveSecret()
+    }
+  }
+  const applyChange = async (r: any) => {
+    if (await run(() => post(`/eta-settings-change-requests/${r.id}/apply/`), t('Change applied', 'تم تطبيق التغيير'))) {
+      const fresh = await get('/eta-settings/'); setData(fresh); pristine.current = fresh; reloadReqs()
+    }
   }
   const test = async () => { await run(async () => { await post('/eta-documents/submit-pending/'); return get('/eta-documents/', { state: 'failed' }) }, t('Connection attempted — check document statuses', 'تمت محاولة الاتصال — راجع حالات المستندات')) }
   return (
@@ -112,7 +140,19 @@ function EtaSettings() {
                                                                                                                                          '⚖ نفس المبدأ أعلاه لكن لإشعارات الدائن/المدين -- حاليًا 24 ساعة، أقصر من الفواتير بموجب القواعد المنشورة لمصلحة الضرائب.')}><input className="num" value={data.note_cancellation_window_hours} onChange={(e) => set('note_cancellation_window_hours', e.target.value)} /></Field>
       </div>
       <label className="check"><input type="checkbox" checked={data.auto_submit} onChange={(e) => set('auto_submit', e.target.checked)} />{t('Submit automatically right after posting (otherwise the background worker submits)', 'الإرسال تلقائيًا فور الترحيل (وإلا سترسلها العملية الخلفية)')}</label>
-      <div className="row"><button className="primary" disabled={busy} onClick={save}>{t('Save', 'حفظ')}</button><button onClick={test}>{t('Submit pending now', 'إرسال المعلّق الآن')}</button></div>
+      <div className="row"><button className="primary" disabled={busy} onClick={requestChange}>{t('Request change', 'طلب تغيير')}</button><button onClick={test}>{t('Submit pending now', 'إرسال المعلّق الآن')}</button></div>
+      <div className="muted">{t('Only the client secret and signing-agent token above take effect immediately. Every other field here needs a CFO-approved change request.', 'فقط سر العميل ورمز وكيل التوقيع أعلاه يسريان فورًا. كل حقل آخر هنا يحتاج طلب تغيير معتمد من المدير المالي.')}</div>
+      {!!reqs?.length && <div className="stack">
+        <h3>{t('Change requests', 'طلبات التغيير')}</h3>
+        <DataTable rows={reqs} cols={[
+          { key: 'created_at', title: t('Requested', 'تاريخ الطلب'), render: (r) => fmtDate(r.created_at.slice(0, 10)) },
+          { key: 'payload', title: t('Fields', 'الحقول'), render: (r) => Object.keys(r.payload).join(', ') },
+          { key: 'reason', title: t('Reason', 'السبب') },
+          { key: 'state', title: t('Status', 'الحالة'), render: (r) => <StateBadge state={r.state} /> },
+          { key: 'a', title: '', render: (r) => (r.state === 'approved')
+            ? <button type="button" className="sm primary" disabled={busy} onClick={() => applyChange(r)}>{t('Apply', 'تطبيق')}</button> : null },
+        ]} />
+      </div>}
     </div>
   )
 }

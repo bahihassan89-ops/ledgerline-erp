@@ -5,6 +5,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum
 
+from apps.approvals.models import DocumentType
+from apps.approvals.services import ensure_approved
 from apps.core import audit
 from apps.core.exceptions import BusinessError
 from apps.core.models import CostCenter
@@ -121,18 +123,28 @@ def run_due(company, today, user=None):
     for rec in RecurringEntry.objects.select_for_update().filter(company=company, active=True, next_date__lte=today):
         actor = user or rec.created_by
         while rec.next_date <= today and (rec.end_date is None or rec.next_date <= rec.end_date):
-            entry = gl.create_entry(company, rec.journal, rec.next_date, _specs(rec), user=actor,
+            specs = _specs(rec)
+            entry = gl.create_entry(company, rec.journal, rec.next_date, specs, user=actor,
                                     reference=f"REC {rec.name}"[:120], narration=rec.narration or rec.name)
             if rec.auto_reverse_days:
                 entry.auto_reverse_date = rec.next_date + timedelta(days=rec.auto_reverse_days)
                 entry.save(update_fields=["auto_reverse_date"])
             if rec.auto_post and actor and "ledger.entry.post" in actor.permissions_for(company.pk):
-                # post_entry() returns a freshly-fetched JournalEntry (it select_for_update()s a new
-                # instance rather than mutating the one passed in) -- the previous code discarded that
-                # return value, so `entry` kept its pre-posting state (no `number`, state="draft") even
-                # though the entry really was posted, and run_due()'s caller (RecurringViewSet.run_due)
-                # reported "draft #<pk>" for every auto-posted entry.
-                entry = gl.post_entry(entry, actor)
+                # FC's 2026-12-20 transaction-test report, round 4, "Approval rules": a recurring
+                # template's own amount is typically far below the generic manual-journal approval
+                # threshold, so an auto-post template would otherwise never need approval at all --
+                # recurring entries get their own, separately-configurable rule. If one matches,
+                # ensure_approved() moves the entry to "to_approve" and a human posts it later (see
+                # approvals.services.awaiting_posting), same as any other approved-but-unposted doc.
+                amount_base = sum((s.debit for s in specs), ZERO)
+                if ensure_approved(company, DocumentType.RECURRING_ENTRY, entry, amount_base, actor):
+                    # post_entry() returns a freshly-fetched JournalEntry (it select_for_update()s a
+                    # new instance rather than mutating the one passed in) -- the previous code
+                    # discarded that return value, so `entry` kept its pre-posting state (no
+                    # `number`, state="draft") even though the entry really was posted, and
+                    # run_due()'s caller (RecurringViewSet.run_due) reported "draft #<pk>" for every
+                    # auto-posted entry.
+                    entry = gl.post_entry(entry, actor)
             rec.last_entry = entry
             created.append(entry)
             # Use rec.anchor_day (the user's original intent), not rec.next_date.day: once a short

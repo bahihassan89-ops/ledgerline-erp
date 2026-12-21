@@ -591,6 +591,39 @@ def test_recurring_auto_post_returns_posted_entry_with_number(eg):
     assert created[0].number  # a real posted number, not the "draft #<pk>" fallback
 
 
+def test_recurring_entry_above_a_configured_limit_waits_for_approval(eg):
+    # FC's 2026-12-20 transaction-test report, round 4, "Approval rules": the Office Rent template
+    # (EGP 40,000, auto_post=True) posted automatically with no approval at all -- recurring
+    # entries need their own, separately-configurable threshold, distinct from the generic
+    # manual-journal one (which this amount never came close to).
+    from apps.approvals.models import ApprovalRequest, ApprovalRule
+    ApprovalRule.objects.create(company=eg.c, name="Recurring entry limit", document_type="recurring_entry",
+                               min_amount=30000, approver_levels=[4])
+    rec = RecurringEntry.objects.create(
+        company=eg.c, name="Office rent", journal=eg.J["GEN"], frequency="monthly",
+        next_date=eg.d(6, 1), auto_post=True, created_by=eg.cfo,
+        lines=[{"account": eg.A["520201"].pk, "debit": "40000"}, {"account": eg.A["210202"].pk, "credit": "40000"}])
+    created = run_due(eg.c, eg.d(6, 1))
+    assert len(created) == 1
+    assert created[0].state == "to_approve"
+    assert not created[0].number
+    assert ApprovalRequest.objects.filter(document_type="recurring_entry", document_id=created[0].pk).exists()
+
+
+def test_recurring_entry_below_the_limit_still_auto_posts(eg):
+    from apps.approvals.models import ApprovalRule
+    ApprovalRule.objects.create(company=eg.c, name="Recurring entry limit", document_type="recurring_entry",
+                               min_amount=30000, approver_levels=[4])
+    rec = RecurringEntry.objects.create(
+        company=eg.c, name="Small subscription", journal=eg.J["GEN"], frequency="monthly",
+        next_date=eg.d(6, 1), auto_post=True, created_by=eg.cfo,
+        lines=[{"account": eg.A["520201"].pk, "debit": "5000"}, {"account": eg.A["210202"].pk, "credit": "5000"}])
+    created = run_due(eg.c, eg.d(6, 1))
+    assert len(created) == 1
+    assert created[0].state == "posted"
+    assert created[0].number
+
+
 def test_recurring_serializer_resyncs_anchor_day_on_explicit_date_edit(eg):
     # Item #25: anchor_day must track deliberate schedule changes made through the API, but must never
     # be corrupted by the frontend simply echoing back a previously-fetched next_date unchanged. It's
