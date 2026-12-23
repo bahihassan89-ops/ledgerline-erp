@@ -99,8 +99,11 @@ export function EntryEditor({ entry, onClose, onChanged }: { entry: any; onClose
   const reverse = async () => {
     const reason = window.prompt(t('Reason for reversal (recorded in the audit trail):', 'سبب العكس (يُسجَّل في سجل المراجعة):'))
     if (!reason) return
-    const r = await run(() => post(`/journal-entries/${e.id}/reverse/`, { reason }), t('Reversal posted', 'تم ترحيل العكس'))
-    if (r) { onChanged(); setE(r) }
+    // FC's 2026-12-23 round-5 addendum, new finding #1: this used to always toast "Reversal
+    // posted", even when the reversal actually only went to "to_approve" -- same fix as doPost's
+    // item #6 above.
+    const r = await run(() => post(`/journal-entries/${e.id}/reverse/`, { reason }))
+    if (r) { onChanged(); setE(r); toast(r.state === 'to_approve' ? t('Sent for approval', 'أُرسل للاعتماد') : t('Reversal posted', 'تم ترحيل العكس'), 'ok') }
   }
   const remove = async () => { if (window.confirm(t('Delete this draft?', 'حذف هذه المسودة؟')) && await run(() => del(`/journal-entries/${e.id}/`), t('Draft deleted', 'تم حذف المسودة')) !== undefined) { onChanged(); onClose() } }
   // FC's 2026-12-16 transaction-test report, item #2/#3: the only way to clear an entry that was

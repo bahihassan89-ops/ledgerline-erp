@@ -266,6 +266,9 @@ function CompanyTab() {
       <Field label={t('Base currency', 'العملة الأساسية')} hint={t('Fixed at company creation', 'ثابتة عند إنشاء الشركة')}><input value={data.base_currency} disabled /></Field>
       <Field label={t('Books locked up to', 'الدفاتر مقفلة حتى')} hint={t('No posting on or before this date', 'لا يمكن الترحيل في هذا التاريخ أو قبله')}><input type="date" value={data.lock_date || ''} onChange={(e) => set('lock_date', e.target.value || null)} disabled={ro} /></Field>
       <Field label={t('Bill price tolerance %', 'نسبة تحمل سعر الفاتورة %')} hint={t('3-way match: allowed excess over PO price', 'المطابقة الثلاثية: الزيادة المسموحة عن سعر أمر الشراء')}><input className="num" value={data.bill_price_tolerance_pct} onChange={(e) => set('bill_price_tolerance_pct', e.target.value)} disabled={ro} /></Field>
+      {/* FC's 2026-12-23 round-5 addendum, item #9: a blanket switch for every expense-class
+          account, instead of flipping Account.requires_cost_center on each one individually. */}
+      <Field label={t('Expense lines', 'بنود المصروفات')}><label className="check"><input type="checkbox" checked={!!data.require_cost_center_on_expenses} onChange={(e) => set('require_cost_center_on_expenses', e.target.checked)} disabled={ro} />{t('Require a cost center on every expense account', 'يتطلب مركز تكلفة على كل حساب مصروفات')}</label></Field>
     </div>
     <Field label={t('Address', 'العنوان')}><textarea rows={2} value={data.address} onChange={(e) => set('address', e.target.value)} disabled={ro} /></Field>
     <h3>{t('Group / consolidation', 'المجموعة / التجميع')}</h3>

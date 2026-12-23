@@ -93,6 +93,10 @@ class Company(TimeStamped):
     lock_date = models.DateField(null=True, blank=True)
     # Price tolerance for 3-way match (percent above PO price allowed on a bill).
     bill_price_tolerance_pct = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0"))
+    # FC's 2026-12-23 round-5 addendum, item #9: a blanket switch for "every expense-class account
+    # needs a cost center", so a company doesn't have to flip Account.requires_cost_center on one
+    # by one. Opt-in (defaults off) -- see ledger.services.post_entry's validation.
+    require_cost_center_on_expenses = models.BooleanField(default=False)
     # `active` gates every access path (resolve_company, User.membership) -- a draft or
     # pending-approval company is already unusable the moment it's created, with no change
     # needed to access resolution: only state=ACTIVE ever flips it True (see services.py).

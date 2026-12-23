@@ -20,9 +20,9 @@ from apps.core.exceptions import BusinessError
 from apps.core.models import Attachment, Branch, ExchangeRate, Sequence
 from apps.core.money import ZERO, D, round_to
 
-from .models import (PL_CLASSES, Account, AccountingSettings, CitWorksheetState, ClosedPeriodPostingRequest,
-                     EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry, JournalLine, PeriodReopenRequest,
-                     PeriodState, Tax, TaxRateChangeRequest, YearEndCloseRequest)
+from .models import (PL_CLASSES, Account, AccountClass, AccountingSettings, CitWorksheetState,
+                     ClosedPeriodPostingRequest, EntryState, FiscalPeriod, FiscalYear, Journal, JournalEntry,
+                     JournalLine, PeriodReopenRequest, PeriodState, Tax, TaxRateChangeRequest, YearEndCloseRequest)
 
 # Tax control accounts (output/input VAT, WHT payable/receivable): per the FC review, these must only
 # be posted by tax codes (sub-ledger invoices/bills -- always allow_control=True already) or by a
@@ -503,7 +503,12 @@ def post_entry(entry, user, *, allow_control=False, closing=False) -> JournalEnt
         # balance reasoning entirely.
         if acc.is_intercompany and acc.account_type in ("current_asset", "current_liability") and not ln.partner_id:
             errors.append(f"{tag}: a related-company partner is required on intercompany accounts.")
-        if acc.requires_cost_center and not ln.cost_center_id:
+        # FC's 2026-12-23 round-5 addendum, item #9: a company can require a cost center on every
+        # expense-class account at once, instead of flipping Account.requires_cost_center on each
+        # one individually.
+        if (acc.requires_cost_center or
+                (company.require_cost_center_on_expenses and acc.account_class == AccountClass.EXPENSE)
+           ) and not ln.cost_center_id:
             errors.append(f"{tag}: a cost center is required for this account.")
         if acc.currency_id and acc.currency_id != entry.currency_id:
             errors.append(f"{tag}: account only accepts {acc.currency_id}.")
@@ -609,7 +614,16 @@ def cancel_entry(entry, user, reason="") -> JournalEntry:
         raise BusinessError("Please give a reason for cancelling.", "comment_required")
     old_state = entry.state
     entry.state = EntryState.CANCELLED
-    entry.save(update_fields=["state"])
+    update_fields = ["state"]
+    # FC's 2026-12-23 round-5 addendum, new finding #2: reversal_of is a OneToOneField, so even
+    # with the original "already reversed" check excluded, the DB's own unique constraint on
+    # reversal_of_id would still block a second reversal from ever being created -- a cancelled
+    # reversal never actually went through, so free up the original for a fresh, correct reversal
+    # (this also makes get_reversed_by() stop showing it on the original -- same relation).
+    if entry.reversal_of_id:
+        entry.reversal_of = None
+        update_fields.append("reversal_of")
+    entry.save(update_fields=update_fields)
     from apps.approvals.models import ApprovalRequest
     ApprovalRequest.objects.filter(company=entry.company, document_type=DocumentType.JOURNAL_ENTRY,
                                    document_id=entry.pk, state=ApprovalRequest.State.PENDING).update(

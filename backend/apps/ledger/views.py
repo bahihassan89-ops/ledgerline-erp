@@ -331,7 +331,11 @@ class JournalEntryViewSet(CompanyViewSet):
         entry = self.get_object()
         rev = services.reverse_entry(entry, request.user, parse_date(request.data.get("date")),
                                      request.data.get("reason", ""))
-        return Response(self.get_serializer(rev).data, status=201)
+        # FC's 2026-12-23 round-5 addendum, new finding #1: this always reported 201 ("created and
+        # posted"), even when reverse_entry() actually left the reversal in "to_approve" -- same
+        # 202-vs-200 distinction the `post` action above already makes.
+        status = 202 if rev.state == EntryState.TO_APPROVE else 201
+        return Response(self.get_serializer(rev).data, status=status)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):

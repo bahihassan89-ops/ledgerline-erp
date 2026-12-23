@@ -186,6 +186,54 @@ def test_reversal_above_a_configured_limit_requires_approval(env):
     assert JournalEntry.objects.filter(reversal_of=big).exists()  # already linked -- can't be reversed twice
 
 
+def test_cancelling_a_waiting_reversal_lets_the_original_be_reversed_again(env):
+    # FC's 2026-12-23 round-5 addendum, new finding #2: a cancelled reversal used to leave the
+    # original permanently stuck showing "Reversed", with no way to reverse it again -- even though
+    # the reversal never actually went through. Both the "already reversed" guard and the
+    # (serialized) reversed_by relation must treat a cancelled reversal as if it never happened.
+    from apps.approvals.models import ApprovalRule
+    ApprovalRule.objects.create(company=env.c, name="Reversal limit", document_type="reversal",
+                               min_amount=50000, approver_levels=[4])
+    e = gl.post_entry(entry(env, "520201", "110110", 60000, user=env.controller), env.controller)
+    rev = gl.reverse_entry(e, env.controller)
+    assert rev.state == "to_approve"
+    gl.cancel_entry(rev, env.controller, reason="entered by mistake")
+    rev.refresh_from_db()
+    assert rev.state == "cancelled"
+    # The guard no longer sees this entry as reversed -- a fresh, correct reversal succeeds.
+    rev2 = gl.reverse_entry(e, env.controller, reason="correct reversal")
+    assert rev2.pk != rev.pk
+
+
+def test_cancelled_reversal_no_longer_shows_on_the_original_entry(api, env):
+    from apps.approvals.models import ApprovalRule
+    ApprovalRule.objects.create(company=env.c, name="Reversal limit", document_type="reversal",
+                               min_amount=50000, approver_levels=[4])
+    e = gl.post_entry(entry(env, "520201", "110110", 60000, user=env.controller), env.controller)
+    rev = gl.reverse_entry(e, env.controller)
+    r = api(env.controller).get(f"/api/journal-entries/{e.pk}/")
+    assert r.data["reversed_by"]["id"] == rev.pk
+    gl.cancel_entry(rev, env.controller, reason="entered by mistake")
+    r = api(env.controller).get(f"/api/journal-entries/{e.pk}/")
+    assert r.data["reversed_by"] is None
+
+
+def test_reverse_action_reports_sent_for_approval_not_posted(api, env):
+    # FC's 2026-12-23 round-5 addendum, new finding #1: the reverse endpoint always returned 201
+    # (posted), even when the reversal actually only went to "to_approve" -- same 202-vs-200
+    # distinction the `post` action already makes.
+    from apps.approvals.models import ApprovalRule
+    ApprovalRule.objects.create(company=env.c, name="Reversal limit", document_type="reversal",
+                               min_amount=50000, approver_levels=[4])
+    small = gl.post_entry(entry(env, "520201", "110110", 10000, user=env.controller), env.controller)
+    r = api(env.controller).post(f"/api/journal-entries/{small.pk}/reverse/", {"reason": "duplicate"})
+    assert r.status_code == 201 and r.data["state"] == "posted"
+
+    big = gl.post_entry(entry(env, "520201", "110110", 60000, user=env.controller), env.controller)
+    r = api(env.controller).post(f"/api/journal-entries/{big.pk}/reverse/", {"reason": "duplicate"})
+    assert r.status_code == 202 and r.data["state"] == "to_approve"
+
+
 # FC screen-review item #4 (2026-12-13): coa.py's own module docstring already documents a
 # 4-level chart of accounts -- Account.clean() now enforces it.
 def test_account_depth_capped_at_four_levels(api, env):
@@ -222,6 +270,45 @@ def test_intercompany_pl_accounts_do_not_require_a_partner(env):
     assert acc.is_intercompany and acc.account_type == "revenue"
     e = gl.post_entry(entry(env, "110110", "410105", 50), env.cfo)
     assert e.state == "posted"
+
+
+# FC's 2026-12-23 round-5 addendum, item #9: a company-wide switch requiring a cost center on
+# every expense-class account, instead of flipping Account.requires_cost_center on each one.
+def test_cost_center_required_on_expense_lines_when_company_setting_is_on(env):
+    env.c.require_cost_center_on_expenses = True
+    env.c.save(update_fields=["require_cost_center_on_expenses"])
+    with pytest.raises(BusinessError) as ex:
+        gl.post_entry(entry(env, "520201", "110110", 10), env.accountant)  # 520201 is "expense"
+    assert "cost center is required" in str(ex.value.details)
+
+    from apps.core.models import CostCenter
+    cc = CostCenter.objects.create(company=env.c, code="CC1", name="Ops")
+    e = gl.post_entry(entry(env, "520201", "110110", 10, cost_center=cc), env.accountant)
+    assert e.state == "posted"
+
+
+def test_cost_center_setting_off_by_default_and_does_not_affect_non_expense_accounts(env):
+    assert env.c.require_cost_center_on_expenses is False
+    e = gl.post_entry(entry(env, "520201", "110110", 10), env.accountant)  # no cost center, no error
+    assert e.state == "posted"
+
+    env.c.require_cost_center_on_expenses = True
+    env.c.save(update_fields=["require_cost_center_on_expenses"])
+    # 110110 (bank, an asset) is unaffected by the expense-only setting either way.
+    e2 = gl.post_entry(entry(env, "110110", "110111", 10), env.cfo)
+    assert e2.state == "posted"
+
+
+def test_account_level_cost_center_flag_still_enforced_regardless_of_company_setting(env):
+    # Regression: an account's own requires_cost_center=True must still be enforced even when the
+    # blanket company setting is off.
+    acc = Account.objects.get(company=env.c, code="520201")
+    acc.requires_cost_center = True
+    acc.save(update_fields=["requires_cost_center"])
+    assert env.c.require_cost_center_on_expenses is False
+    with pytest.raises(BusinessError) as ex:
+        gl.post_entry(entry(env, "520201", "110110", 10), env.accountant)
+    assert "cost center is required" in str(ex.value.details)
 
 
 def test_related_party_balances_report_groups_by_partner(env):

@@ -30,7 +30,8 @@ class CompanySerializer(serializers.ModelSerializer):
         model = Company
         fields = ["id", "name", "name_ar", "legal_name", "code", "tax_number", "registration_number", "tax_office",
                   "base_currency",
-                  "country", "address", "fiscal_year_start_month", "lock_date", "bill_price_tolerance_pct", "active",
+                  "country", "address", "fiscal_year_start_month", "lock_date", "bill_price_tolerance_pct",
+                  "require_cost_center_on_expenses", "active",
                   "parent", "parent_name", "ownership_pct", "consolidation_method",
                   "b2c_ereceipt_status", "b2c_ereceipt_note", "b2c_ereceipt_checked_by_name",
                   "b2c_ereceipt_checked_at"]
