@@ -21,6 +21,25 @@ class PaymentTerm(CompanyScoped):
 
 
 @audited
+class SalesRep(CompanyScoped):
+    """FC's 2026-12-27 go-live requirements, item 1: Julia tracks sales, collections and customer
+    debt by sales representative -- a lightweight lookup (no HR/payroll tie-in), referenced from
+    SalesOrder, Invoice and Payment. Lives here, not in apps.sales/apps.billing, for the same
+    reason PaymentTerm does: a shared lookup both of those apps (and apps.partners itself) need to
+    FK to, without a circular import."""
+    code = models.CharField(max_length=30)
+    name = models.CharField(max_length=120)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = [("company", "code")]
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+@audited
 class Partner(CompanyScoped):
     code = models.CharField(max_length=30)
     name = models.CharField(max_length=200)
@@ -72,6 +91,15 @@ class Partner(CompanyScoped):
     # reconciliation report and the pre-close lock can both rely on it actually existing.
     mirror_partner = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
                                        help_text="The matching partner record in the linked company's own books")
+    # FC's 2026-12-27 go-live requirements, item 3: related-party disclosure needs more than
+    # is_intercompany (group companies only) -- shareholders and other individuals/companies
+    # outside the group can be related parties too. Deliberately independent of is_intercompany:
+    # a partner can be either, both, or neither. See apps.ledger.reports.related_party_disclosure.
+    is_related_party = models.BooleanField(default=False,
+                                           help_text="Flag for related-party disclosure (shareholder, director, "
+                                                     "or other related individual/company outside the group)")
+    related_party_note = models.CharField(max_length=200, blank=True,
+                                          help_text="e.g. \"Shareholder\", \"Director\" -- shown on the disclosure report")
     # Bank details -- deliberately NOT writable via PartnerSerializer (see partners.serializers).
     # Vendor/customer bank-detail changes are a classic BEC / invoice-redirection fraud vector, so
     # these fields are only ever written by apps.partners.services.apply_bank_change(), after a

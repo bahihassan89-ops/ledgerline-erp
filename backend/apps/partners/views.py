@@ -9,8 +9,8 @@ from apps.core.exceptions import BusinessError
 from apps.integrations.events import emit
 from apps.ledger.views import parse_date
 
-from .models import Partner, PartnerBankChangeRequest, PaymentTerm
-from .serializers import PartnerBankChangeRequestSerializer, PartnerSerializer, PaymentTermSerializer
+from .models import Partner, PartnerBankChangeRequest, PaymentTerm, SalesRep
+from .serializers import PartnerBankChangeRequestSerializer, PartnerSerializer, PaymentTermSerializer, SalesRepSerializer
 from .services import (apply_bank_change, build_statement, request_bank_change, sync_intercompany_mirror,
                        verify_bank_change)
 
@@ -20,6 +20,14 @@ class PaymentTermViewSet(CompanyViewSet):
     serializer_class = PaymentTermSerializer
     perms = {"list": "partners.partner.view", "*": "partners.partner.manage"}
     pagination_class = None
+
+
+class SalesRepViewSet(CompanyViewSet):
+    queryset = SalesRep.objects.all()
+    serializer_class = SalesRepSerializer
+    perms = {"list": "partners.partner.view", "*": "partners.partner.manage"}
+    pagination_class = None
+    filterset_fields = ["active"]
 
 
 class PartnerViewSet(CompanyViewSet):

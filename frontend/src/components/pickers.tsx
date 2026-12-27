@@ -73,3 +73,5 @@ export const SectorSelect = (p: P) =>
   <SimpleSelect {...p} path="/sectors/" labelOf={(x) => `${x.code} ${x.name}`} />
 export const CompanySelect = (p: P) =>
   <SimpleSelect {...p} path="/companies/" labelOf={(c) => `${c.code} · ${c.name}`} />
+export const SalesRepSelect = (p: P) =>
+  <SimpleSelect {...p} path="/sales-reps/" query={{ active: true }} labelOf={(x) => `${x.code} ${x.name}`} />

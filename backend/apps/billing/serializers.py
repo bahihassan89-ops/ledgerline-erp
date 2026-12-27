@@ -73,9 +73,9 @@ class InvoiceSerializer(DocumentSerializer):
         fields = ["id", "move_type", "number", "partner", "partner_name", "date", "due_date", "payment_term",
                   "currency", "rate", "reference", "state", "payment_state", "amount_untaxed", "amount_tax",
                   "amount_wht", "amount_total", "amount_total_base", "amount_residual", "journal_entry",
-                  "entry_number", "origin_invoice", "origin_number", "sales_order", "purchase_order", "notes",
-                  "reason_code", "return_to_stock", "is_opening", "posted_at", "created_at", "lines", "allocations",
-                  "days_overdue", "eta"]
+                  "entry_number", "origin_invoice", "origin_number", "sales_order", "purchase_order", "sales_rep",
+                  "notes", "reason_code", "return_to_stock", "is_opening", "posted_at", "created_at", "lines",
+                  "allocations", "days_overdue", "eta"]
         read_only_fields = ["number", "state", "payment_state", "amount_untaxed", "amount_tax", "amount_wht",
                             "is_opening", "amount_total",
                             "amount_total_base", "amount_residual", "journal_entry", "origin_invoice",
@@ -130,9 +130,9 @@ class PaymentSerializer(CompanyScopedSerializer):
     class Meta:
         model = Payment
         fields = ["id", "direction", "number", "partner", "partner_name", "journal", "journal_code", "date",
-                  "amount", "currency", "rate", "reference", "memo", "state", "amount_unallocated", "journal_entry",
-                  "entry_number", "posted_at", "allocations", "method", "cheque_number", "cheque_bank",
-                  "cheque_due_date", "cheque_state", "cheque_cleared_entry", "cheque_endorsed_to",
+                  "amount", "currency", "rate", "reference", "memo", "sales_rep", "state", "amount_unallocated",
+                  "journal_entry", "entry_number", "posted_at", "allocations", "method", "cheque_number",
+                  "cheque_bank", "cheque_due_date", "cheque_state", "cheque_cleared_entry", "cheque_endorsed_to",
                   "cheque_endorsed_to_name", "cheque_endorsed_entry", "instalment_plan"]
         read_only_fields = ["number", "state", "amount_unallocated", "journal_entry", "posted_at", "cheque_state",
                             "cheque_cleared_entry", "cheque_endorsed_to", "cheque_endorsed_entry",

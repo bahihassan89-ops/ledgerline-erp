@@ -19,8 +19,8 @@ from apps.ledger import services as gl
 from apps.ledger.models import EntryState
 
 from .calc import apply_totals
-from .models import (CUSTOMER_TYPES, Allocation, ChequeInstalmentPlan, DocState, GuaranteeCheque, Invoice,
-                     InvoiceLine, InvoiceType, Payment, PaymentState, ReturnReason)
+from .models import (CUSTOMER_TYPES, REFUND_TYPES, Allocation, ChequeInstalmentPlan, DocState, GuaranteeCheque,
+                     Invoice, InvoiceLine, InvoiceType, Payment, PaymentState, ReturnReason)
 
 PREFIX = {InvoiceType.OUT_INVOICE: "INV", InvoiceType.OUT_REFUND: "CN",
           InvoiceType.IN_INVOICE: "BILL", InvoiceType.IN_REFUND: "DN"}
@@ -1016,13 +1016,17 @@ def write_off_invoice(company, inv, amount, user, reason=""):
 BUCKETS = [("current", None, 0), ("1_30", 1, 30), ("31_60", 31, 60), ("61_90", 61, 90), ("over_90", 91, None)]
 
 
-def aging(company, kind, as_of):
+def aging(company, kind, as_of, sales_rep=None):
     """Open items at `as_of` (only allocations dated on/before as_of count), by days overdue.
-    kind: 'receivable' | 'payable'. Amounts in base currency at document rate."""
+    kind: 'receivable' | 'payable'. Amounts in base currency at document rate. Pass `sales_rep`
+    to scope to one rep's customers (FC's 2026-12-27 go-live requirements, item 1: "today the
+    aging report is by customer only")."""
     types = [InvoiceType.OUT_INVOICE, InvoiceType.OUT_REFUND] if kind == "receivable" else \
         [InvoiceType.IN_INVOICE, InvoiceType.IN_REFUND]
     invs = (Invoice.objects.filter(company=company, state=DocState.POSTED, move_type__in=types, date__lte=as_of)
             .select_related("partner"))
+    if sales_rep:
+        invs = invs.filter(sales_rep=sales_rep)
     alloc_inv = dict(Allocation.objects.filter(company=company, date__lte=as_of, invoice__in=invs)
                      .values_list("invoice").annotate(s=Sum("amount")))
     alloc_cn = dict(Allocation.objects.filter(company=company, date__lte=as_of, credit_note__in=invs)
@@ -1036,7 +1040,8 @@ def aging(company, kind, as_of):
         base = round_to(open_amt * inv.rate, decimals)
         days = (as_of - (inv.due_date or inv.date)).days
         row = partners.setdefault(inv.partner_id, {"partner_id": inv.partner_id, "partner": inv.partner.name,
-                                                   "code": inv.partner.code, **{b: ZERO for b, *_ in BUCKETS},
+                                                   "code": inv.partner.code, "sales_rep_id": inv.sales_rep_id,
+                                                   **{b: ZERO for b, *_ in BUCKETS},
                                                    "total": ZERO, "documents": []})
         if inv.is_refund:
             # Unapplied credit note balance: a credit sitting on the customer's account, not an
@@ -1062,6 +1067,8 @@ def aging(company, kind, as_of):
     # unallocated payments reduce the balance
     pays = Payment.objects.filter(company=company, state=DocState.POSTED, date__lte=as_of,
                                   direction="inbound" if kind == "receivable" else "outbound")
+    if sales_rep:
+        pays = pays.filter(sales_rep=sales_rep)
     pay_alloc = dict(Allocation.objects.filter(company=company, date__lte=as_of, payment__in=pays)
                      .values_list("payment").annotate(s=Sum("amount")))
     for pay in pays.select_related("partner"):
@@ -1070,7 +1077,8 @@ def aging(company, kind, as_of):
             continue
         base = round_to(unalloc * pay.rate, decimals)
         row = partners.setdefault(pay.partner_id, {"partner_id": pay.partner_id, "partner": pay.partner.name,
-                                                   "code": pay.partner.code, **{b: ZERO for b, *_ in BUCKETS},
+                                                   "code": pay.partner.code, "sales_rep_id": pay.sales_rep_id,
+                                                   **{b: ZERO for b, *_ in BUCKETS},
                                                    "total": ZERO, "documents": []})
         row.setdefault("unallocated", ZERO)
         row["unallocated"] = row.get("unallocated", ZERO) + base
@@ -1084,6 +1092,38 @@ def aging(company, kind, as_of):
         return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in r.items()}
     return {"as_of": as_of, "kind": kind, "buckets": [b for b, *_ in BUCKETS], "rows": [s(r) for r in rows],
             "totals": s(totals)}
+
+
+def sales_by_rep(company, date_from, date_to):
+    """FC's 2026-12-27 go-live requirements, item 1: "the sales team and management review these
+    monthly" -- sales (posted customer invoices, net of credit notes) and collections (posted
+    inbound payments) for the period, by sales representative. Amounts in base currency.
+    Documents with no rep set land in a dedicated "(unassigned)" row rather than being dropped,
+    so the total always reconciles to the ordinary (not-by-rep) totals."""
+    from django.db.models import F
+
+    from apps.partners.models import SalesRep
+    reps = {r.pk: r for r in SalesRep.objects.filter(company=company)}
+    sales = defaultdict(lambda: ZERO)
+    invs = Invoice.objects.filter(company=company, state=DocState.POSTED, date__gte=date_from, date__lte=date_to,
+                                  move_type__in=CUSTOMER_TYPES)
+    for r in invs.values("sales_rep_id", "move_type").annotate(s=Sum(F("amount_total_base"))):
+        sign = Decimal(-1) if r["move_type"] in REFUND_TYPES else Decimal(1)
+        sales[r["sales_rep_id"]] += sign * (r["s"] or ZERO)
+    collections = defaultdict(lambda: ZERO)
+    pays = Payment.objects.filter(company=company, state=DocState.POSTED, direction="inbound",
+                                  date__gte=date_from, date__lte=date_to)
+    for r in pays.values("sales_rep_id").annotate(s=Sum(F("amount") * F("rate"))):
+        collections[r["sales_rep_id"]] = r["s"] or ZERO
+    rep_ids = set(sales) | set(collections)
+    rows = []
+    for rep_id in rep_ids:
+        rep = reps.get(rep_id)
+        rows.append({"sales_rep_id": rep_id, "code": rep.code if rep else "", "name": rep.name if rep else "(unassigned)",
+                     "sales": str(sales.get(rep_id, ZERO)), "collections": str(collections.get(rep_id, ZERO))})
+    rows.sort(key=lambda r: (r["sales_rep_id"] is None, r["name"]))
+    return {"date_from": date_from, "date_to": date_to, "rows": rows,
+            "totals": {"sales": str(sum(sales.values(), ZERO)), "collections": str(sum(collections.values(), ZERO))}}
 
 
 def ecl_aged_receivables(company, as_of):

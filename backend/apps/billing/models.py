@@ -92,6 +92,11 @@ class Invoice(CompanyScoped):
     posted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                   related_name="+")
     posted_at = models.DateTimeField(null=True, blank=True)
+    # FC's 2026-12-27 go-live requirements, item 1: sales/collections/aging by rep -- only
+    # meaningful on customer documents, but left unrestricted (like sales_order above) rather than
+    # enforced in the schema, same reasoning as other optional-by-document-type fields here.
+    sales_rep = models.ForeignKey("partners.SalesRep", null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
 
     class Meta:
         ordering = ["-date", "-id"]
@@ -206,6 +211,10 @@ class Payment(CompanyScoped):
     posted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                   related_name="+")
     posted_at = models.DateTimeField(null=True, blank=True)
+    # FC's 2026-12-27 go-live requirements, item 1: collections by rep (Direction.INBOUND = the
+    # "receipt" Ibrahim's email refers to).
+    sales_rep = models.ForeignKey("partners.SalesRep", null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
 
     class Meta:
         ordering = ["-date", "-id"]

@@ -25,8 +25,8 @@ class SalesOrderSerializer(DocumentSerializer):
     class Meta:
         model = SalesOrder
         fields = ["id", "number", "partner", "partner_name", "date", "validity_date", "currency", "warehouse",
-                  "payment_term", "customer_reference", "state", "amount_untaxed", "amount_tax", "amount_total",
-                  "notes", "confirmed_at", "created_at", "lines"]
+                  "payment_term", "customer_reference", "sales_rep", "state", "amount_untaxed", "amount_tax",
+                  "amount_total", "notes", "confirmed_at", "created_at", "lines"]
         read_only_fields = ["number", "state", "amount_untaxed", "amount_tax", "amount_total", "confirmed_at"]
 
     def after_lines(self, doc):

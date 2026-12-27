@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AccountSelect, JournalSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, JournalSelect, SectorSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, Tabs, useAction } from '../components/ui'
 import { get, patch, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -40,13 +40,18 @@ function BudgetReport({ budget }: any) {
   const fy = useFetch<any[]>('/fiscal-years/').data?.find((y) => y.id === budget.fiscal_year)
   const [from, setFrom] = useState<string>('')
   const [to, setTo] = useState<string>('')
-  const { data, error } = useFetch<any>(`/budgets/${budget.id}/report/`, { date_from: from || undefined, date_to: to || undefined })
+  const [costCenter, setCostCenter] = useState<number | null>(null)
+  const [sector, setSector] = useState<number | null>(null)
+  const { data, error } = useFetch<any>(`/budgets/${budget.id}/report/`,
+    { date_from: from || undefined, date_to: to || undefined, cost_center: costCenter || undefined, sector: sector || undefined })
   return (
     <div className="card">
       {error && <div className="alert bad">{error}</div>}
       <div className="toolbar">
         <select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">{t('From start of year', 'من بداية السنة')}</option>{fy?.periods.map((p: any) => <option key={p.id} value={p.start_date}>{t('From', 'من')} {p.name}</option>)}</select>
         <select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{t('To end of year', 'إلى نهاية السنة')}</option>{fy?.periods.map((p: any) => <option key={p.id} value={p.end_date}>{t('To', 'إلى')} {p.name}</option>)}</select>
+        <div style={{ width: 200 }}><CostCenterSelect value={costCenter} onChange={setCostCenter} allowEmpty placeholder={t('All cost centers', 'كل مراكز التكلفة')} /></div>
+        <div style={{ width: 180 }}><SectorSelect value={sector} onChange={setSector} allowEmpty placeholder={t('All sectors', 'كل القطاعات')} /></div>
         {data && <><span style={{ flex: 1 }} /><span>{t('Income:', 'الدخل:')} {t('budget', 'الموازنة')} {money(data.income.budget)} / {t('actual', 'الفعلي')} {money(data.income.actual)}</span><span>{t('Expense:', 'المصروف:')} {t('budget', 'الموازنة')} {money(data.expense.budget)} / {t('actual', 'الفعلي')} {money(data.expense.actual)}</span></>}
       </div>
       <DataTable rows={data?.rows} cols={[{ key: 'code', title: t('Account', 'الحساب'), render: (r) => <><span className="mono">{r.code}</span> {r.name}</> },
@@ -57,29 +62,39 @@ function BudgetReport({ budget }: any) {
   )
 }
 
+type BudgetRow = { account: number; cost_center: number | null; sector: number | null; periods: Record<number, string> }
+const rowKey = (account: number, cc: number | null, sector: number | null) => `${account}|${cc ?? ''}|${sector ?? ''}`
+
 function BudgetGrid({ budget, years, readOnly }: any) {
   const { t } = useLang()
   const fy = years.find((y: any) => y.id === budget.fiscal_year)
   const periods = fy?.periods || []
   const accounts = useOptions<any>('/accounts/', { active: true })
-  const [grid, setGrid] = useState<Record<number, Record<number, string>>>({})
+  const [rows, setRows] = useState<Record<string, BudgetRow>>({})
   const [add, setAdd] = useState<number | null>(null)
+  const [addCC, setAddCC] = useState<number | null>(null)
+  const [addSector, setAddSector] = useState<number | null>(null)
   const { run, busy } = useAction()
   useEffect(() => {
     get<any[]>(`/budgets/${budget.id}/lines/`).then((lines) => {
-      const g: Record<number, Record<number, string>> = {}
-      lines.forEach((l) => { (g[l.account] ||= {})[l.period] = String(num(l.amount)) })
-      setGrid(g)
+      const g: Record<string, BudgetRow> = {}
+      lines.forEach((l) => {
+        const k = rowKey(l.account, l.cost_center, l.sector)
+        const row = g[k] ||= { account: l.account, cost_center: l.cost_center, sector: l.sector, periods: {} }
+        row.periods[l.period] = String(num(l.amount))
+      })
+      setRows(g)
     })
   }, [budget.id])
   const accById = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a])), [accounts])
-  const save = () => run(() => put(`/budgets/${budget.id}/lines/`, { lines: Object.entries(grid).flatMap(([a, ps]) => Object.entries(ps).map(([p, v]) => ({ account: Number(a), period: Number(p), amount: v || '0' }))) }), t('Budget saved', 'تم حفظ الموازنة'))
-  const fill = (a: number) => { const v = window.prompt(t('Amount per month:', 'المبلغ شهرياً:')); if (v) setGrid({ ...grid, [a]: Object.fromEntries(periods.map((p: any) => [p.id, v])) }) }
+  const save = () => run(() => put(`/budgets/${budget.id}/lines/`, { lines: Object.values(rows).flatMap((r) => Object.entries(r.periods).map(([p, v]) =>
+    ({ account: r.account, cost_center: r.cost_center, sector: r.sector, period: Number(p), amount: v || '0' }))) }), t('Budget saved', 'تم حفظ الموازنة'))
+  const fill = (k: string) => { const v = window.prompt(t('Amount per month:', 'المبلغ شهرياً:')); if (v) setRows({ ...rows, [k]: { ...rows[k], periods: Object.fromEntries(periods.map((p: any) => [p.id, v])) } }) }
   // Splitting an annual total evenly (e.g. 4,000,000 / 12) in floating point and rounding each
   // month to 2dp independently loses pennies off the total (333,333.33 × 12 = 3,999,999.96, or
   // worse with more decimals kept). Do the division in integer cents and dump the remainder into
   // the last period, so the twelve months always foot exactly back to the amount entered.
-  const spread = (a: number) => {
+  const spread = (k: string) => {
     const v = window.prompt(t('Annual total — split evenly across the year, remainder in the last period:', 'الإجمالي السنوي — يُقسَّم بالتساوي على السنة، والباقي في الفترة الأخيرة:'))
     const total = v ? num(v) : 0
     if (!total || !periods.length) return
@@ -87,20 +102,31 @@ function BudgetGrid({ budget, years, readOnly }: any) {
     const totalCents = Math.round(total * 100)
     const base = Math.trunc(totalCents / n)
     const remainder = totalCents - base * n
-    setGrid({ ...grid, [a]: Object.fromEntries(periods.map((p: any, i: number) =>
-      [p.id, ((i === n - 1 ? base + remainder : base) / 100).toFixed(2)])) })
+    setRows({ ...rows, [k]: { ...rows[k], periods: Object.fromEntries(periods.map((p: any, i: number) =>
+      [p.id, ((i === n - 1 ? base + remainder : base) / 100).toFixed(2)])) } })
+  }
+  const addRow = () => {
+    if (!add) return
+    const k = rowKey(add, addCC, addSector)
+    setRows({ ...rows, [k]: rows[k] || { account: add, cost_center: addCC, sector: addSector, periods: {} } })
+    setAdd(null); setAddCC(null); setAddSector(null)
   }
   return (
     <div className="card">
-      {!readOnly && <div className="toolbar"><div style={{ width: 340 }}><AccountSelect value={add} onChange={setAdd} filter={(a) => ['income', 'expense'].includes(a.account_class) && !grid[a.id]} placeholder={t('Add account…', 'إضافة حساب…')} /></div>
-        <button className="sm" disabled={!add} onClick={() => { setGrid({ ...grid, [add!]: {} }); setAdd(null) }}>{t('Add row', 'إضافة صف')}</button><span style={{ flex: 1 }} /><button className="primary" disabled={busy} onClick={save}>{t('Save budget', 'حفظ الموازنة')}</button></div>}
+      {!readOnly && <div className="toolbar">
+        <div style={{ width: 280 }}><AccountSelect value={add} onChange={setAdd} filter={(a) => ['income', 'expense'].includes(a.account_class)} placeholder={t('Add account…', 'إضافة حساب…')} /></div>
+        <div style={{ width: 170 }}><CostCenterSelect value={addCC} onChange={setAddCC} allowEmpty placeholder={t('Cost center (optional)', 'مركز التكلفة (اختياري)')} /></div>
+        <div style={{ width: 150 }}><SectorSelect value={addSector} onChange={setAddSector} allowEmpty placeholder={t('Sector (optional)', 'القطاع (اختياري)')} /></div>
+        <button className="sm" disabled={!add} onClick={addRow}>{t('Add row', 'إضافة صف')}</button><span style={{ flex: 1 }} /><button className="primary" disabled={busy} onClick={save}>{t('Save budget', 'حفظ الموازنة')}</button></div>}
       <div className="table-wrap"><table className="data lines">
-        <thead><tr><th>{t('Account', 'الحساب')}</th>{periods.map((p: any) => <th key={p.id} className="num">{p.name.split(' ')[0]}</th>)}<th className="num">{t('Year', 'السنة')}</th><th /></tr></thead>
-        <tbody>{Object.keys(grid).map(Number).map((a) => (
-          <tr key={a}><td style={{ whiteSpace: 'nowrap' }}>{accById[a] ? `${accById[a].code} ${accById[a].name}` : a}</td>
-            {periods.map((p: any) => <td key={p.id}><input className="num" style={{ width: 90 }} disabled={readOnly} value={grid[a]?.[p.id] ?? ''} onChange={(e) => setGrid({ ...grid, [a]: { ...grid[a], [p.id]: e.target.value } })} /></td>)}
-            <td className="num"><b>{money(Object.values(grid[a] || {}).reduce((s, v) => s + num(v), 0))}</b></td>
-            <td>{!readOnly && <><button className="sm ghost" onClick={() => fill(a)}>{t('Fill', 'تعبئة')}</button><button className="sm ghost" onClick={() => spread(a)}>{t('Spread', 'توزيع')}</button></>}</td></tr>))}</tbody>
+        <thead><tr><th>{t('Account', 'الحساب')}</th><th>{t('Cost center', 'مركز التكلفة')}</th><th>{t('Sector', 'القطاع')}</th>{periods.map((p: any) => <th key={p.id} className="num">{p.name.split(' ')[0]}</th>)}<th className="num">{t('Year', 'السنة')}</th><th /></tr></thead>
+        <tbody>{Object.entries(rows).map(([k, r]) => (
+          <tr key={k}><td style={{ whiteSpace: 'nowrap' }}>{accById[r.account] ? `${accById[r.account].code} ${accById[r.account].name}` : r.account}</td>
+            <td>{readOnly ? <CostCenterSelect value={r.cost_center} onChange={() => {}} disabled allowEmpty /> : <CostCenterSelect value={r.cost_center} onChange={(cc) => { const nk = rowKey(r.account, cc, r.sector); const { [k]: _, ...rest } = rows; setRows({ ...rest, [nk]: { ...r, cost_center: cc } }) }} allowEmpty />}</td>
+            <td>{readOnly ? <SectorSelect value={r.sector} onChange={() => {}} disabled allowEmpty /> : <SectorSelect value={r.sector} onChange={(s) => { const nk = rowKey(r.account, r.cost_center, s); const { [k]: _, ...rest } = rows; setRows({ ...rest, [nk]: { ...r, sector: s } }) }} allowEmpty />}</td>
+            {periods.map((p: any) => <td key={p.id}><input className="num" style={{ width: 90 }} disabled={readOnly} value={r.periods[p.id] ?? ''} onChange={(e) => setRows({ ...rows, [k]: { ...r, periods: { ...r.periods, [p.id]: e.target.value } } })} /></td>)}
+            <td className="num"><b>{money(Object.values(r.periods).reduce((s, v) => s + num(v), 0))}</b></td>
+            <td>{!readOnly && <><button className="sm ghost" onClick={() => fill(k)}>{t('Fill', 'تعبئة')}</button><button className="sm ghost" onClick={() => spread(k)}>{t('Spread', 'توزيع')}</button></>}</td></tr>))}</tbody>
       </table></div>
     </div>
   )

@@ -1,9 +1,9 @@
 import { useSearchParams } from 'react-router-dom'
-import { AccountSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, ProjectSelect, SalesRepSelect, SectorSelect } from '../components/pickers'
 import { Export, PageHead, Tabs } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { fmtDate, label, money, num, today, yearStart } from '../lib/format'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useOptions } from '../lib/hooks'
 import { useLang } from '../lib/i18n'
 
 const REPORTS: [string, string, string][] = [
@@ -12,20 +12,38 @@ const REPORTS: [string, string, string][] = [
   ['vat-return', 'VAT Return', 'إقرار ضريبة القيمة المضافة'], ['withholding', 'WHT Form 41', 'نموذج 41 ضريبة الخصم والإضافة'], ['withholding-customers', 'WHT by Customers', 'ضريبة الخصم والإضافة بحسب العملاء'],
   ['subledger-reconciliation', 'Reconciliation', 'التسوية'], ['inventory-valuation', 'Inventory Valuation', 'تقييم المخزون'],
   ['liquidity', 'Liquidity', 'السيولة'], ['ecl-receivables', 'ECL Receivables', 'مخصص خسائر العملاء المتوقعة'], ['petty-cash', 'Petty Cash', 'المصروفات النثرية'],
-  ['related-parties', 'Related Parties', 'الأطراف ذات العلاقة'], ['post-close-entries', 'Post-Close Entries', 'قيود بعد الإقفال'],
+  ['related-parties', 'Related Parties', 'الأطراف ذات العلاقة'],
+  ['related-party-disclosure', 'Related-Party Disclosure', 'الإفصاح عن الأطراف ذات العلاقة'],
+  ['agency-profitability', 'Agency Profitability', 'ربحية التوكيلات'],
+  ['sales-by-rep', 'Sales & Collections by Rep', 'المبيعات والتحصيلات حسب المندوب'],
+  ['post-close-entries', 'Post-Close Entries', 'قيود بعد الإقفال'],
 ]
+
+// Dimension filters (cost center / sector / project) are supported by the backend on these
+// reports -- FC's 2026-12-27 go-live requirements, section 3.
+const DIMENSION_FILTERABLE = ['trial-balance', 'balance-sheet', 'income-statement', 'general-ledger']
+// Sales-rep filter -- FC's 2026-12-27 go-live requirements, item 1 ("today the aging report is
+// by customer only"). AR only: sales reps aren't a vendor-side concept.
+const REP_FILTERABLE = ['ar-aging']
 
 export default function Reports() {
   const { t } = useLang()
   const [sp, setSp] = useSearchParams()
   const r = sp.get('r') || 'trial-balance'
   const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n) }
-  const p = { date_from: sp.get('date_from') || yearStart(), date_to: sp.get('date_to') || today(), as_of: sp.get('as_of') || today(), level: sp.get('level') || '', account: sp.get('account') || '', horizon_days: sp.get('horizon_days') || '30' }
-  const pointInTime = ['balance-sheet', 'ar-aging', 'ap-aging', 'subledger-reconciliation', 'liquidity', 'ecl-receivables', 'petty-cash', 'related-parties'].includes(r)
+  const p = { date_from: sp.get('date_from') || yearStart(), date_to: sp.get('date_to') || today(), as_of: sp.get('as_of') || today(), level: sp.get('level') || '', account: sp.get('account') || '', horizon_days: sp.get('horizon_days') || '30',
+    cost_center: sp.get('cost_center') || '', sector: sp.get('sector') || '', project: sp.get('project') || '', sales_rep: sp.get('sales_rep') || '' }
+  const pointInTime = ['balance-sheet', 'ar-aging', 'ap-aging', 'subledger-reconciliation', 'liquidity', 'ecl-receivables', 'petty-cash', 'related-parties', 'related-party-disclosure'].includes(r)
   const query: any = pointInTime ? { as_of: p.as_of } : { date_from: p.date_from, date_to: p.date_to }
   if (['trial-balance', 'balance-sheet', 'income-statement'].includes(r) && p.level) query.level = p.level
   if (r === 'general-ledger') query.account = p.account
   if (r === 'liquidity') query.horizon_days = p.horizon_days
+  if (DIMENSION_FILTERABLE.includes(r)) {
+    if (p.cost_center) query.cost_center = p.cost_center
+    if (p.sector) query.sector = p.sector
+    if (p.project) query.project = p.project
+  }
+  if (REP_FILTERABLE.includes(r) && p.sales_rep) query.sales_rep = p.sales_rep
   const compare = sp.get('compare') === '1'
   if (compare && r === 'income-statement') {
     const shift = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`
@@ -49,6 +67,12 @@ export default function Reports() {
           {['balance-sheet', 'income-statement'].includes(r) && <label className="check"><input type="checkbox" checked={compare} onChange={(e) => set('compare', e.target.checked ? '1' : '')} />{t('Compare with prior year', 'مقارنة بالسنة السابقة')}</label>}
           {r === 'general-ledger' && <div style={{ minWidth: 320 }}><AccountSelect value={p.account ? Number(p.account) : null} onChange={(v) => set('account', v ? String(v) : '')} /></div>}
           {r === 'liquidity' && <label className="row">{t('Horizon', 'الأفق الزمني')} <input className="num" style={{ width: 70 }} type="number" value={p.horizon_days} onChange={(e) => set('horizon_days', e.target.value)} /> {t('days', 'يوم')}</label>}
+          {DIMENSION_FILTERABLE.includes(r) && <>
+            <div style={{ width: 170 }}><CostCenterSelect value={p.cost_center ? Number(p.cost_center) : null} onChange={(v) => set('cost_center', v ? String(v) : '')} allowEmpty placeholder={t('All cost centers', 'كل مراكز التكلفة')} /></div>
+            <div style={{ width: 150 }}><SectorSelect value={p.sector ? Number(p.sector) : null} onChange={(v) => set('sector', v ? String(v) : '')} allowEmpty placeholder={t('All sectors', 'كل القطاعات')} /></div>
+            <div style={{ width: 150 }}><ProjectSelect value={p.project ? Number(p.project) : null} onChange={(v) => set('project', v ? String(v) : '')} allowEmpty placeholder={t('All projects', 'كل المشروعات')} /></div>
+          </>}
+          {REP_FILTERABLE.includes(r) && <div style={{ width: 170 }}><SalesRepSelect value={p.sales_rep ? Number(p.sales_rep) : null} onChange={(v) => set('sales_rep', v ? String(v) : '')} allowEmpty placeholder={t('All sales reps', 'كل المندوبين')} /></div>}
         </div>
         <div className="card-body">
           {error && <div className="alert bad">{error}</div>}
@@ -67,6 +91,8 @@ function CashFlowSection({ title, s, first }: any) {
 function Report({ r, d, onDrill }: { r: string; d: any; onDrill: (id: number) => void }) {
   const { t, lang } = useLang()
   const M = (v: any) => money(v)
+  const reps = useOptions<any>('/sales-reps/')
+  const repName = (id: number | null) => id ? (reps.find((x) => x.id === id)?.name ?? id) : t('(unassigned)', '(غير محدد)')
   if (r === 'trial-balance') {
     const cols = [{ key: 'code', title: t('Code', 'الرمز') }, { key: 'name', title: t('Account', 'الحساب') }, { key: 'opening', title: t('Opening', 'الافتتاحي') }, { key: 'debit', title: t('Debit', 'مدين') }, { key: 'credit', title: t('Credit', 'دائن') }, { key: 'closing', title: t('Closing', 'الإقفال') }]
     return <>
@@ -112,12 +138,14 @@ function Report({ r, d, onDrill }: { r: string; d: any; onDrill: (id: number) =>
       ? { current: 'غير مستحق', '1_30': '1–30', '31_60': '31–60', '61_90': '61–90', over_90: '90+' } as Record<string, string>
       : { current: 'Not due', '1_30': '1–30', '31_60': '31–60', '61_90': '61–90', over_90: '90+' } as Record<string, string>
     const ecl = r === 'ar-aging'
-    const cols = [{ key: 'code', title: t('Code', 'الرمز') }, { key: 'partner', title: t('Partner', 'الطرف') }, ...d.buckets.map((b: string) => ({ key: b, title: B[b] })), { key: 'total', title: t('Total', 'الإجمالي') },
+    const cols = [{ key: 'code', title: t('Code', 'الرمز') }, { key: 'partner', title: t('Partner', 'الطرف') },
+      ...(r === 'ar-aging' ? [{ key: 'sales_rep_id', title: t('Sales rep', 'المندوب'), render: (x: any) => repName(x.sales_rep_id) }] : []),
+      ...d.buckets.map((b: string) => ({ key: b, title: B[b] })), { key: 'total', title: t('Total', 'الإجمالي') },
       ...(ecl ? [{ key: 'ecl_provision', title: t('ECL provision', 'مخصص خسائر الائتمان المتوقعة') }] : [])]
     return <>
       <div className="row" style={{ marginBottom: 10 }}><span className="muted">{t(`Days past due date, as of ${fmtDate(d.as_of)}. Unapplied payments reduce the total.`, `الأيام المتأخرة عن تاريخ الاستحقاق، كما في ${fmtDate(d.as_of)}. المدفوعات غير المطبّقة تُخصم من الإجمالي.`)}</span><span style={{ flex: 1 }} /><Export name={r} rows={d.rows} cols={cols} /></div>
-      <table className="data"><thead><tr><th>{t('Partner', 'الطرف')}</th>{d.buckets.map((b: string) => <th key={b} className="num">{B[b]}</th>)}<th className="num">{t('Unapplied', 'غير مطبّق')}</th><th className="num">{t('Total', 'الإجمالي')}</th>{ecl && <th className="num">{t('ECL provision', 'مخصص خسائر الائتمان المتوقعة')}</th>}</tr></thead>
-        <tbody>{d.rows.map((x: any) => <tr key={x.partner_id}><td>{x.code} {x.partner}</td>{d.buckets.map((b: string) => <td key={b} className="num" style={{ color: b !== 'current' && num(x[b]) > 0 ? 'var(--bad)' : undefined }}>{num(x[b]) ? M(x[b]) : '—'}</td>)}<td className="num">{x.unallocated ? `(${M(x.unallocated)})` : '—'}</td><td className="num"><b>{M(x.total)}</b></td>{ecl && <td className="num">{num(x.ecl_provision) ? M(x.ecl_provision) : '—'}</td>}</tr>)}</tbody>
+      <table className="data"><thead><tr><th>{t('Partner', 'الطرف')}</th>{r === 'ar-aging' && <th>{t('Sales rep', 'المندوب')}</th>}{d.buckets.map((b: string) => <th key={b} className="num">{B[b]}</th>)}<th className="num">{t('Unapplied', 'غير مطبّق')}</th><th className="num">{t('Total', 'الإجمالي')}</th>{ecl && <th className="num">{t('ECL provision', 'مخصص خسائر الائتمان المتوقعة')}</th>}</tr></thead>
+        <tbody>{d.rows.map((x: any) => <tr key={x.partner_id}><td>{x.code} {x.partner}</td>{r === 'ar-aging' && <td className="muted">{repName(x.sales_rep_id)}</td>}{d.buckets.map((b: string) => <td key={b} className="num" style={{ color: b !== 'current' && num(x[b]) > 0 ? 'var(--bad)' : undefined }}>{num(x[b]) ? M(x[b]) : '—'}</td>)}<td className="num">{x.unallocated ? `(${M(x.unallocated)})` : '—'}</td><td className="num"><b>{M(x.total)}</b></td>{ecl && <td className="num">{num(x.ecl_provision) ? M(x.ecl_provision) : '—'}</td>}</tr>)}</tbody>
         <tfoot><tr><td>{t('Total', 'الإجمالي')}</td>{d.buckets.map((b: string) => <td key={b} className="num">{M(d.totals[b])}</td>)}<td className="num">{M(d.totals.unallocated)}</td><td className="num">{M(d.totals.total)}</td>{ecl && <td className="num">{M(d.totals.ecl_provision)}</td>}</tr></tfoot></table>
       {ecl && <p className="muted">{t('ECL provision = each bucket × its rate (Settings → Default accounts). Writing off a specific invoice (Invoices → open an invoice → Write off) posts a separate bad-debt entry and removes it from this report.', 'مخصص خسائر الائتمان المتوقعة = كل فئة × نسبتها (الإعدادات ← الحسابات الافتراضية). كتابة فاتورة محددة كخسارة (الفواتير ← فتح فاتورة ← كتابة كخسارة) يسجل قيد ديون معدومة منفصل ويزيلها من هذا التقرير.')}</p>}
     </>
@@ -255,6 +283,35 @@ function Report({ r, d, onDrill }: { r: string; d: any; onDrill: (id: number) =>
       <table className="data"><thead><tr><th>{t('Account', 'الحساب')}</th><th>{t('Related company', 'الشركة ذات العلاقة')}</th><th className="num">{t('Balance', 'الرصيد')}</th></tr></thead>
         <tbody>{d.rows.map((x: any, i: number) => <tr key={i}><td className="mono">{x.account} {x.account_name}</td><td>{x.partner}</td><td className="num">{M(x.balance)}</td></tr>)}</tbody></table>
       {!d.rows.length && <p className="muted">{t('No related-party balances found. Postings to these accounts need a related-company partner on the line to show up here.', 'لا توجد أرصدة أطراف ذات علاقة. يجب تحديد الشركة ذات العلاقة على السطر حتى تظهر هنا.')}</p>}
+    </>
+  }
+  if (r === 'related-party-disclosure') {
+    const cols = ['account', 'account_name', 'partner', 'relationship', 'balance'].map((k) => ({ key: k, title: label(k) }))
+    return <>
+      <div className="row" style={{ marginBottom: 10 }}><span className="muted">{t(`All related-party balances as of ${fmtDate(d.as_of)} -- group companies and any partner flagged as a related party`, `جميع أرصدة الأطراف ذات العلاقة كما في ${fmtDate(d.as_of)} -- شركات المجموعة وأي طرف محدد كطرف ذي علاقة`)}</span><span style={{ flex: 1 }} /><Export name="related-party-disclosure" rows={d.rows} cols={cols} /></div>
+      <table className="data"><thead><tr><th>{t('Partner', 'الطرف')}</th><th>{t('Relationship', 'طبيعة العلاقة')}</th><th>{t('Account', 'الحساب')}</th><th className="num">{t('Balance', 'الرصيد')}</th></tr></thead>
+        <tbody>{d.rows.map((x: any, i: number) => <tr key={i}><td>{x.partner}</td><td>{x.relationship}</td><td className="mono">{x.account} {x.account_name}</td><td className="num">{M(x.balance)}</td></tr>)}</tbody></table>
+      {!d.rows.length && <p className="muted">{t('No related-party balances found. Flag partners as a group company or related party on their Partner record.', 'لا توجد أرصدة أطراف ذات علاقة. حدد الأطراف كشركة مجموعة أو طرف ذي علاقة في بطاقة الطرف.')}</p>}
+    </>
+  }
+  if (r === 'agency-profitability') {
+    const cols = ['code', 'name', 'revenue', 'cost_of_sales', 'gross_profit', 'total_expense', 'net_profit', 'margin_pct'].map((k) => ({ key: k, title: label(k) }))
+    return <>
+      <div className="row" style={{ marginBottom: 10 }}><span className="muted">{t('Income, cost of sales and expenses by agency (cost center), with margin', 'الإيراد وتكلفة المبيعات والمصروفات حسب التوكيل (مركز التكلفة) مع الهامش')}</span><span style={{ flex: 1 }} /><Export name="agency-profitability" rows={d.rows} cols={cols} /></div>
+      <table className="data"><thead><tr><th>{t('Agency', 'التوكيل')}</th><th className="num">{t('Revenue', 'الإيراد')}</th><th className="num">{t('Cost of sales', 'تكلفة المبيعات')}</th><th className="num">{t('Gross profit', 'إجمالي الربح')}</th><th className="num">{t('Expenses', 'المصروفات')}</th><th className="num">{t('Net profit', 'صافي الربح')}</th><th className="num">{t('Margin', 'الهامش')}</th></tr></thead>
+        <tbody>{d.rows.map((x: any) => <tr key={x.cost_center_id}><td className="mono">{x.code} {x.name}</td><td className="num">{M(x.revenue)}</td><td className="num">{M(x.cost_of_sales)}</td><td className="num">{M(x.gross_profit)}</td><td className="num">{M(x.total_expense)}</td><td className="num"><b>{M(x.net_profit)}</b></td><td className="num">{x.margin_pct ? `${x.margin_pct}%` : '—'}</td></tr>)}</tbody>
+        <tfoot><tr><td>{t('Consolidated (whole company)', 'موحّد (الشركة بالكامل)')}</td><td className="num">{M(d.consolidated.revenue)}</td><td className="num">{M(d.consolidated.cost_of_sales)}</td><td className="num">{M(d.consolidated.gross_profit)}</td><td className="num">{M(d.consolidated.total_expense)}</td><td className="num"><b>{M(d.consolidated.net_profit)}</b></td><td /></tr></tfoot></table>
+      {!d.rows.length && <p className="muted">{t('No cost centers set up yet. Add agencies as cost centers in Settings.', 'لا توجد مراكز تكلفة بعد. أضف التوكيلات كمراكز تكلفة في الإعدادات.')}</p>}
+    </>
+  }
+  if (r === 'sales-by-rep') {
+    const cols = ['code', 'name', 'sales', 'collections'].map((k) => ({ key: k, title: label(k) }))
+    return <>
+      <div className="row" style={{ marginBottom: 10 }}><span className="muted">{t('Posted customer sales (net of credit notes) and collections, by sales representative', 'المبيعات المرحّلة للعملاء (بالصافي بعد الإشعارات الدائنة) والتحصيلات، حسب مندوب المبيعات')}</span><span style={{ flex: 1 }} /><Export name="sales-by-rep" rows={d.rows} cols={cols} /></div>
+      <table className="data"><thead><tr><th>{t('Sales rep', 'المندوب')}</th><th className="num">{t('Sales', 'المبيعات')}</th><th className="num">{t('Collections', 'التحصيلات')}</th></tr></thead>
+        <tbody>{d.rows.map((x: any, i: number) => <tr key={i}><td className="mono">{x.code} {x.name}</td><td className="num">{M(x.sales)}</td><td className="num">{M(x.collections)}</td></tr>)}</tbody>
+        <tfoot><tr><td>{t('Total', 'الإجمالي')}</td><td className="num"><b>{M(d.totals.sales)}</b></td><td className="num"><b>{M(d.totals.collections)}</b></td></tr></tfoot></table>
+      {!d.rows.length && <p className="muted">{t('No posted sales or collections in this date range.', 'لا توجد مبيعات أو تحصيلات مرحّلة في هذا النطاق الزمني.')}</p>}
     </>
   }
   if (r === 'post-close-entries') {

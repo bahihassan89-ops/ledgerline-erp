@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CurrencySelect, PartnerSelect, ProductSelect, SimpleSelect, TaxSelect, WarehouseSelect } from '../components/pickers'
+import { CurrencySelect, PartnerSelect, ProductSelect, SalesRepSelect, SimpleSelect, TaxSelect, WarehouseSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { del, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -60,7 +60,7 @@ function OrderEditor({ kind, order, onClose, onChanged }: { kind: Kind; order: a
   const [o, setO] = useState<any>(order)
   const editable = !o || o.state === 'draft'
   const warehouses = useOptions<any>('/warehouses/')
-  const [h, setH] = useState<any>(() => ({ partner: o?.partner ?? null, date: o?.date ?? today(), currency: o?.currency ?? company?.base_currency, warehouse: o?.warehouse ?? null, payment_term: o?.payment_term ?? null, [cfg.ref]: o?.[cfg.ref] ?? '', notes: o?.notes ?? '' }))
+  const [h, setH] = useState<any>(() => ({ partner: o?.partner ?? null, date: o?.date ?? today(), currency: o?.currency ?? company?.base_currency, warehouse: o?.warehouse ?? null, payment_term: o?.payment_term ?? null, [cfg.ref]: o?.[cfg.ref] ?? '', sales_rep: o?.sales_rep ?? null, notes: o?.notes ?? '' }))
   const [lines, setLines] = useState<L[]>(() => o ? o.lines.map((l: any) => ({ ...l, quantity: String(num(l.quantity)), unit_price: String(num(l.unit_price)), discount_pct: String(num(l.discount_pct)) })) : [])
   const products = useOptions<any>('/products/', { active: true })
   const taxes = useOptions<any>('/taxes/')
@@ -100,6 +100,7 @@ function OrderEditor({ kind, order, onClose, onChanged }: { kind: Kind; order: a
         <Field label={t('Currency', 'العملة')}><CurrencySelect value={h.currency} onChange={(v) => setH({ ...h, currency: v })} disabled={!editable} /></Field>
         <Field label={t('Payment terms', 'شروط الدفع')}><SimpleSelect path="/payment-terms/" labelOf={(x) => x.name} value={h.payment_term} onChange={(v) => setH({ ...h, payment_term: v })} disabled={!editable} /></Field>
         <Field label={kind === 'sales' ? t('Customer PO / reference', 'أمر شراء العميل / المرجع') : t('Vendor quote reference', 'مرجع عرض سعر المورد')}><input value={h[cfg.ref]} onChange={(e) => setH({ ...h, [cfg.ref]: e.target.value })} disabled={!editable} /></Field>
+        {kind === 'sales' && <Field label={t('Sales representative', 'مندوب المبيعات')}><SalesRepSelect value={h.sales_rep} onChange={(v) => setH({ ...h, sales_rep: v })} disabled={!editable} allowEmpty /></Field>}
       </div>
       <div className="card">
         <div className="table-wrap"><table className="data lines">

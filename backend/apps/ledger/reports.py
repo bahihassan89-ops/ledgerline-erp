@@ -9,7 +9,8 @@ from apps.core.money import ZERO
 from .models import DEBIT_NORMAL, PL_CLASSES, Account, AccountClass, JournalLine
 
 
-def _sums(company, *, date_from=None, date_to=None, before=None, exclude_closing=False, extra=None, branch=None):
+def _sums(company, *, date_from=None, date_to=None, before=None, exclude_closing=False, extra=None, branch=None,
+          cost_center=None, sector=None, project=None):
     qs = JournalLine.objects.filter(company=company, posted=True)
     if date_from:
         qs = qs.filter(date__gte=date_from)
@@ -23,6 +24,16 @@ def _sums(company, *, date_from=None, date_to=None, before=None, exclude_closing
         # Filters the denormalized JournalLine.branch (no join to ledger_journalentry), the
         # same reasoning as account_type in models.py -- see the composite index on this field.
         qs = qs.filter(branch=branch)
+    # FC's 2026-12-27 go-live requirements, section 3: the Income Statement/Trial Balance/GL need
+    # to filter/split by cost center, sector and project, the same way they already do by branch --
+    # these are real FKs on JournalLine (unlike branch, no denormalization/index story here yet,
+    # since none of these dimensions are mandatory on every line the way branch is).
+    if cost_center:
+        qs = qs.filter(cost_center=cost_center)
+    if sector:
+        qs = qs.filter(sector=sector)
+    if project:
+        qs = qs.filter(project=project)
     if extra:
         qs = qs.filter(extra)
     return {r["account"]: (r["d"] or ZERO, r["c"] or ZERO)
@@ -55,13 +66,16 @@ def _rollup(accounts, children, leaf_values, keys):
     return totals
 
 
-def trial_balance(company, date_from, date_to, *, max_level=None, hide_zero=True, branch=None):
+def trial_balance(company, date_from, date_to, *, max_level=None, hide_zero=True, branch=None,
+                   cost_center=None, sector=None, project=None):
     """Opening balance (before date_from), period debit/credit, closing balance — per account,
     rolled up the account tree. Once prior years are closed, P&L opening balances are zero
-    because the closing entry moved them to retained earnings. Pass `branch` to scope the report
-    to a single branch (see Branch model); omit it for the company-wide (all branches) view."""
-    opening = _sums(company, before=date_from, branch=branch)
-    movement = _sums(company, date_from=date_from, date_to=date_to, branch=branch)
+    because the closing entry moved them to retained earnings. Pass `branch`, `cost_center`,
+    `sector` and/or `project` to scope the report to that dimension; omit them for the
+    company-wide (unfiltered) view."""
+    opening = _sums(company, before=date_from, branch=branch, cost_center=cost_center, sector=sector, project=project)
+    movement = _sums(company, date_from=date_from, date_to=date_to, branch=branch, cost_center=cost_center,
+                     sector=sector, project=project)
     accounts, children = _tree(company)
     leaf = {}
     for a in accounts:
@@ -99,11 +113,18 @@ def trial_balance(company, date_from, date_to, *, max_level=None, hide_zero=True
 GL_MAX_LIMIT = 1000
 
 
-def general_ledger(company, account, date_from, date_to, partner=None, limit=None, offset=0):
+def general_ledger(company, account, date_from, date_to, partner=None, limit=None, offset=0,
+                    cost_center=None, sector=None, project=None):
     ids = account.descendant_ids()
     flt = Q(account_id__in=ids)
     if partner:
         flt &= Q(partner=partner)
+    if cost_center:
+        flt &= Q(cost_center=cost_center)
+    if sector:
+        flt &= Q(sector=sector)
+    if project:
+        flt &= Q(project=project)
     o = _sums(company, before=date_from, extra=flt)
     opening = sum((d - c for d, c in o.values()), ZERO)
 
@@ -139,8 +160,9 @@ def general_ledger(company, account, date_from, date_to, partner=None, limit=Non
 
 
 def _statement(company, classes, *, date_from=None, date_to=None, max_level=None, exclude_closing=False,
-                branch=None):
-    sums = _sums(company, date_from=date_from, date_to=date_to, exclude_closing=exclude_closing, branch=branch)
+                branch=None, cost_center=None, sector=None, project=None):
+    sums = _sums(company, date_from=date_from, date_to=date_to, exclude_closing=exclude_closing, branch=branch,
+                cost_center=cost_center, sector=sector, project=project)
     accounts, children = _tree(company)
     leaf = {a.pk: {"bal": sums.get(a.pk, (ZERO, ZERO))[0] - sums.get(a.pk, (ZERO, ZERO))[1]} for a in accounts}
     totals = _rollup(accounts, children, leaf, ["bal"])
@@ -161,11 +183,13 @@ def _statement(company, classes, *, date_from=None, date_to=None, max_level=None
     return sections
 
 
-def balance_sheet(company, as_of, max_level=None, branch=None):
+def balance_sheet(company, as_of, max_level=None, branch=None, cost_center=None, sector=None, project=None):
     sections = _statement(company, [AccountClass.ASSET, AccountClass.LIABILITY, AccountClass.EQUITY],
-                          date_to=as_of, max_level=max_level, branch=branch)
+                          date_to=as_of, max_level=max_level, branch=branch, cost_center=cost_center,
+                          sector=sector, project=project)
     # Unclosed profit/loss to date belongs in equity until year-end closing moves it.
-    pl = _sums(company, date_to=as_of, extra=Q(account__account_class__in=PL_CLASSES), branch=branch)
+    pl = _sums(company, date_to=as_of, extra=Q(account__account_class__in=PL_CLASSES), branch=branch,
+              cost_center=cost_center, sector=sector, project=project)
     current_result = -sum((d - c for d, c in pl.values()), ZERO)  # positive = profit
     assets, liab, equity = (s["total"] for s in sections)
     equity_total = equity + current_result
@@ -179,26 +203,33 @@ def balance_sheet(company, as_of, max_level=None, branch=None):
             "balanced": assets == liab + equity_total}
 
 
-def income_statement(company, date_from, date_to, max_level=None, branch=None):
+def income_statement(company, date_from, date_to, max_level=None, branch=None, cost_center=None, sector=None,
+                      project=None):
     """Pass `branch` to scope to a single Branch (see branch_income_statement() for every branch
-    plus the consolidated company-wide total in one call); omit it for the company-wide view."""
+    plus the consolidated company-wide total in one call); `cost_center`/`sector`/`project` scope
+    to that analytic dimension instead (see agency_profitability() for the cost-center equivalent
+    of branch_income_statement()). Omit all of them for the company-wide, unfiltered view."""
     sections = _statement(company, [AccountClass.INCOME, AccountClass.EXPENSE], date_from=date_from,
-                          date_to=date_to, max_level=max_level, exclude_closing=True, branch=branch)
+                          date_to=date_to, max_level=max_level, exclude_closing=True, branch=branch,
+                          cost_center=cost_center, sector=sector, project=project)
     income, expense = sections[0]["total"], sections[1]["total"]
     # Filter on the denormalized JournalLine.account_type (indexed alongside company/posted/date,
     # see migration 0005) rather than account__account_type -- the latter joins to ledger_account
     # and, under load testing at ~900k lines, fell back to a sequential scan + hash join instead of
     # the composite index's bitmap scan (EXPLAIN ANALYZE: ~546ms -> ~346ms per call at that volume).
     cogs_sum = _sums(company, date_from=date_from, date_to=date_to, exclude_closing=True,
-                     extra=Q(account_type="cost_of_sales"), branch=branch)
+                     extra=Q(account_type="cost_of_sales"), branch=branch, cost_center=cost_center,
+                     sector=sector, project=project)
     cogs = sum((d - c for d, c in cogs_sum.values()), ZERO)
     rev_sum = _sums(company, date_from=date_from, date_to=date_to, exclude_closing=True,
-                    extra=Q(account_type="revenue"), branch=branch)
+                    extra=Q(account_type="revenue"), branch=branch, cost_center=cost_center,
+                    sector=sector, project=project)
     revenue = -sum((d - c for d, c in rev_sum.values()), ZERO)
     for s in sections:
         s["total"] = str(s["total"])
     return {"date_from": date_from, "date_to": date_to, "branch_id": branch.pk if branch else None,
-            "sections": sections,
+            "cost_center_id": cost_center.pk if cost_center else None, "sector_id": sector.pk if sector else None,
+            "project_id": project.pk if project else None, "sections": sections,
             "revenue": str(revenue), "cost_of_sales": str(cogs), "gross_profit": str(revenue - cogs),
             "total_income": str(income), "total_expense": str(expense), "net_profit": str(income - expense)}
 
@@ -215,6 +246,36 @@ def branch_income_statement(company, date_from, date_to, max_level=None):
                  for b in branches]
     consolidated = income_statement(company, date_from, date_to, max_level)
     return {"date_from": date_from, "date_to": date_to, "branches": by_branch, "consolidated": consolidated}
+
+
+def agency_profitability(company, date_from, date_to, budget=None, max_level=None):
+    """FC's 2026-12-27 go-live requirements, section 3: a ready-made "agency profitability"
+    report -- income, cost of sales and expenses per agency (cost center), with margin and
+    budget. Same consolidated-plus-per-dimension shape as branch_income_statement(), keyed by
+    cost center instead of branch. Pass an approved `budget` (apps.planning.models.Budget) to
+    add each agency's budgeted income/expense for the same period, from that budget's
+    BudgetLine.cost_center rows; omit it to skip the budget columns."""
+    from apps.core.models import CostCenter
+    centers = list(CostCenter.objects.filter(company=company, active=True).order_by("code"))
+    rows = []
+    for cc in centers:
+        stmt = income_statement(company, date_from, date_to, max_level, cost_center=cc)
+        revenue, net_profit = Decimal(stmt["revenue"]), Decimal(stmt["net_profit"])
+        row = {"cost_center_id": cc.pk, "code": cc.code, "name": cc.name,
+               "revenue": stmt["revenue"], "cost_of_sales": stmt["cost_of_sales"],
+               "gross_profit": stmt["gross_profit"], "total_expense": stmt["total_expense"],
+               "net_profit": stmt["net_profit"],
+               "margin_pct": str(round(net_profit / revenue * 100, 1)) if revenue else None}
+        if budget is not None:
+            lines = budget.lines.select_related("account").filter(
+                cost_center=cc, period__start_date__gte=date_from, period__end_date__lte=date_to)
+            bud_income = sum((l.amount for l in lines if l.account.account_class == AccountClass.INCOME), ZERO)
+            bud_expense = sum((l.amount for l in lines if l.account.account_class == AccountClass.EXPENSE), ZERO)
+            row["budget_income"], row["budget_expense"] = str(bud_income), str(bud_expense)
+            row["budget_net_profit"] = str(bud_income - bud_expense)
+        rows.append(row)
+    consolidated = income_statement(company, date_from, date_to, max_level)
+    return {"date_from": date_from, "date_to": date_to, "rows": rows, "consolidated": consolidated}
 
 
 CF_DEFAULT = {
@@ -450,6 +511,39 @@ def related_party_balances(company, as_of):
                      "partner_id": r["partner_id"], "partner": r["partner__name"] or "(no partner tagged)",
                      "balance": str(balance)})
     rows.sort(key=lambda r: (r["account"], r["partner"]))
+    return {"as_of": as_of, "rows": rows}
+
+
+def related_party_disclosure(company, as_of):
+    """FC's 2026-12-27 go-live requirements, item 3: a wider related-party report than
+    related_party_balances() above -- that one is restricted to the two dedicated intercompany
+    control accounts (110207/210106). Disclosure also needs shareholders and other
+    individuals/companies flagged Partner.is_related_party, across WHATEVER accounts they
+    actually have balances on (e.g. an ordinary AR/AP account), not just the dedicated ones.
+
+    Covers every partner who is either is_intercompany=True (group company) or
+    is_related_party=True (shareholder/other), unioned and de-duplicated by partner -- a partner
+    could in principle be both. Like related_party_balances(), zero-balance rows are dropped."""
+    from apps.partners.models import Partner
+    partner_ids = set(Partner.objects.filter(company=company).filter(
+        Q(is_intercompany=True) | Q(is_related_party=True)
+    ).values_list("pk", flat=True))
+    if not partner_ids:
+        return {"as_of": as_of, "rows": []}
+    agg = (JournalLine.objects.filter(company=company, posted=True, date__lte=as_of, partner_id__in=partner_ids)
+          .values("account__code", "account__name", "partner_id", "partner__name",
+                   "partner__is_intercompany", "partner__is_related_party", "partner__related_party_note")
+          .annotate(d=Sum("debit"), c=Sum("credit")))
+    rows = []
+    for r in agg:
+        balance = (r["d"] or ZERO) - (r["c"] or ZERO)
+        if balance == 0:
+            continue
+        relationship = "Group company" if r["partner__is_intercompany"] else (r["partner__related_party_note"] or "Related party")
+        rows.append({"account": r["account__code"], "account_name": r["account__name"],
+                     "partner_id": r["partner_id"], "partner": r["partner__name"],
+                     "relationship": relationship, "balance": str(balance)})
+    rows.sort(key=lambda r: (r["partner"], r["account"]))
     return {"as_of": as_of, "rows": rows}
 
 

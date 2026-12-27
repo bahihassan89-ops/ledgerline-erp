@@ -23,11 +23,14 @@ class BudgetLine(models.Model):
     budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="lines")
     account = models.ForeignKey("ledger.Account", on_delete=models.PROTECT, related_name="+")
     cost_center = models.ForeignKey("core.CostCenter", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    # FC's 2026-12-27 go-live requirements: budgets reviewed by business line (sector) as well as by
+    # cost center -- same optional-dimension shape as cost_center above.
+    sector = models.ForeignKey("core.Sector", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     period = models.ForeignKey("ledger.FiscalPeriod", on_delete=models.PROTECT, related_name="+")
     amount = models.DecimalField(**MONEY)  # positive in the account's normal direction (income credit, expense debit)
 
     class Meta:
-        unique_together = [("budget", "account", "cost_center", "period")]
+        unique_together = [("budget", "account", "cost_center", "sector", "period")]
 
 
 @audited

@@ -45,7 +45,7 @@ export default function Partners({ kind }: { kind: 'customer' | 'vendor' }) {
 function PartnerForm({ initial, onClose, onSaved }: any) {
   const { can } = useAuth()
   const { t } = useLang()
-  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', is_customer: false, is_vendor: false, tax_number: '', email: '', phone: '', address: '', country: 'EG', currency: null, payment_term: null, credit_limit: '0', credit_check: false, on_hold: false, notes: '', active: true, withholding_tax: null, eta_receiver_type: 'B', national_id: '', governate: '', region_city: '', street: '', building_number: '', postal_code: '', is_intercompany: false, linked_company: null, ...initial })
+  const [f, setF] = useState<any>({ code: '', name: '', name_ar: '', is_customer: false, is_vendor: false, tax_number: '', email: '', phone: '', address: '', country: 'EG', currency: null, payment_term: null, credit_limit: '0', credit_check: false, on_hold: false, notes: '', active: true, withholding_tax: null, eta_receiver_type: 'B', national_id: '', governate: '', region_city: '', street: '', building_number: '', postal_code: '', is_intercompany: false, linked_company: null, is_related_party: false, related_party_note: '', ...initial })
   const { run, busy } = useAction()
   const set = (k: string, v: any) => setF({ ...f, [k]: v })
   const ro = !can('partners.partner.manage')
@@ -92,11 +92,15 @@ function PartnerForm({ initial, onClose, onSaved }: any) {
         <label className="check"><input type="checkbox" checked={f.on_hold} onChange={(e) => set('on_hold', e.target.checked)} disabled={!credit} />{t('On hold (no new orders)', 'موقوف (بدون أوامر جديدة)')}</label>
       </div>
       <div className="card card-body stack" style={{ gap: 10 }}>
-        <h3>{t('Intercompany', 'بين الشركات')}</h3>
+        <h3>{t('Intercompany & related party', 'بين الشركات والأطراف ذات العلاقة')}</h3>
         <label className="check"><input type="checkbox" checked={f.is_intercompany} onChange={(e) => set('is_intercompany', e.target.checked)} disabled={ro} />{t('This partner is another company in our group', 'هذا الطرف هو شركة أخرى في مجموعتنا')}</label>
         {f.is_intercompany && <Field label={t('Linked company', 'الشركة المرتبطة')} hint={t('Transactions against this partner post as ordinary sales/purchases -- see the Intercompany reconciliation report for matching the two sides; nothing is eliminated automatically.',
                                                                                                 'تُرحَّل المعاملات مع هذا الطرف كمبيعات/مشتريات عادية -- راجع تقرير التسوية بين الشركات لمطابقة الجانبين؛ لا يُحذف أي شيء تلقائيًا.')}>
           <CompanySelect value={f.linked_company} onChange={(v) => set('linked_company', v)} disabled={ro} />
+        </Field>}
+        <label className="check"><input type="checkbox" checked={f.is_related_party} onChange={(e) => set('is_related_party', e.target.checked)} disabled={ro} />{t('Related party (shareholder, director, or other related individual/company outside the group)', 'طرف ذو علاقة (مساهم، مدير، أو فرد/شركة أخرى ذات علاقة خارج المجموعة)')}</label>
+        {f.is_related_party && <Field label={t('Relationship', 'طبيعة العلاقة')} hint={t('e.g. "Shareholder", "Director" -- shown on the related-party disclosure report.', 'مثال: "مساهم"، "مدير" -- يظهر في تقرير الإفصاح عن الأطراف ذات العلاقة.')}>
+          <input value={f.related_party_note} onChange={(e) => set('related_party_note', e.target.value)} disabled={ro} />
         </Field>}
       </div>
       {f.id && <BankChangePanel partner={f} />}

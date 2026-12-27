@@ -6,7 +6,7 @@ from rest_framework.response import Response
 
 from apps.core.api import CompanyViewSet
 from apps.core.exceptions import BusinessError
-from apps.core.models import CostCenter
+from apps.core.models import CostCenter, Sector
 from apps.core.serializers_base import CompanyScopedSerializer
 from apps.ledger.views import parse_date
 
@@ -37,8 +37,8 @@ class BudgetViewSet(CompanyViewSet):
             if "planning.budget.manage" not in request.user.permissions_for(self.company.pk):
                 raise BusinessError("Missing permission: planning.budget.manage", "forbidden")
             services.set_budget_lines(b, request.data.get("lines", []))
-        return Response([{"account": l.account_id, "cost_center": l.cost_center_id, "period": l.period_id,
-                          "amount": str(l.amount)} for l in b.lines.all()])
+        return Response([{"account": l.account_id, "cost_center": l.cost_center_id, "sector": l.sector_id,
+                          "period": l.period_id, "amount": str(l.amount)} for l in b.lines.all()])
 
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
@@ -50,8 +50,9 @@ class BudgetViewSet(CompanyViewSet):
         b = self.get_object()
         q = request.query_params
         cc = get_object_or_404(CostCenter, pk=q["cost_center"], company=self.company) if q.get("cost_center") else None
+        sector = get_object_or_404(Sector, pk=q["sector"], company=self.company) if q.get("sector") else None
         return Response(services.budget_vs_actual(b, parse_date(q.get("date_from"), b.fiscal_year.start_date),
-                                                  parse_date(q.get("date_to"), b.fiscal_year.end_date), cc))
+                                                  parse_date(q.get("date_to"), b.fiscal_year.end_date), cc, sector))
 
 
 class RecurringSerializer(CompanyScopedSerializer):

@@ -34,6 +34,9 @@ class SalesOrder(CompanyScoped):
     confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                      related_name="+")
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    # FC's 2026-12-27 go-live requirements, item 1.
+    sales_rep = models.ForeignKey("partners.SalesRep", null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
 
     class Meta:
         ordering = ["-date", "-id"]

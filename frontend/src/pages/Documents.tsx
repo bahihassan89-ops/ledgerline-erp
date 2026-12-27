@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Attachments from '../components/Attachments'
-import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, OtherTaxSelect, PartnerSelect, ProductSelect, ProjectSelect, SectorSelect, SimpleSelect, TaxSelect, WhtSelect } from '../components/pickers'
+import { AccountSelect, CostCenterSelect, CurrencySelect, JournalSelect, OtherTaxSelect, PartnerSelect, ProductSelect, ProjectSelect, SalesRepSelect, SectorSelect, SimpleSelect, TaxSelect, WhtSelect } from '../components/pickers'
 import { DataTable, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { del, get, post, put } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -76,7 +76,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
   const { t, lang } = useLang()
   const [d, setD] = useState<any>(doc)
   const editable = !d || d.state === 'draft'
-  const [h, setH] = useState<any>(() => ({ move_type: d?.move_type ?? defaults?.move_type ?? cfg.types[0][0], partner: d?.partner ?? null, date: d?.date ?? today(), due_date: d?.due_date ?? '', payment_term: d?.payment_term ?? null, currency: d?.currency ?? company?.base_currency, reference: d?.reference ?? '', notes: d?.notes ?? '' }))
+  const [h, setH] = useState<any>(() => ({ move_type: d?.move_type ?? defaults?.move_type ?? cfg.types[0][0], partner: d?.partner ?? null, date: d?.date ?? today(), due_date: d?.due_date ?? '', payment_term: d?.payment_term ?? null, currency: d?.currency ?? company?.base_currency, reference: d?.reference ?? '', sales_rep: d?.sales_rep ?? null, notes: d?.notes ?? '' }))
   const [lines, setLines] = useState<L[]>(() => d ? d.lines.map((l: any) => ({ ...l, quantity: String(num(l.quantity)), unit_price: String(num(l.unit_price)), discount_pct: String(num(l.discount_pct)) })) : [])
   const products = useOptions<any>('/products/', { active: true })
   const cats = useOptions<any>('/product-categories/')
@@ -159,6 +159,7 @@ export function DocEditor({ kind, doc, defaults, onClose, onChanged }: { kind: K
         <Field label={t('Due date', 'تاريخ الاستحقاق')} hint={t('Empty = from payment terms', 'فارغ = من شروط الدفع')}><input type="date" value={h.due_date || ''} onChange={(e) => setH({ ...h, due_date: e.target.value })} disabled={!editable} /></Field>
         <Field label={t('Currency', 'العملة')}><CurrencySelect value={h.currency} onChange={(v) => setH({ ...h, currency: v })} disabled={!editable} /></Field>
         <Field label={kind === 'bills' ? t("Vendor's bill number", 'رقم فاتورة المورد') : t('Customer reference / PO', 'مرجع العميل / أمر الشراء')}><input value={h.reference} onChange={(e) => setH({ ...h, reference: e.target.value })} disabled={!editable} /></Field>
+        {kind === 'invoices' && <Field label={t('Sales representative', 'مندوب المبيعات')}><SalesRepSelect value={h.sales_rep} onChange={(v) => setH({ ...h, sales_rep: v })} disabled={!editable} allowEmpty /></Field>}
       </div>
       <div className="card">
         <div className="table-wrap"><table className="data lines">

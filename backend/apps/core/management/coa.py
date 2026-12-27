@@ -34,6 +34,7 @@ CHART = [
                 ("110206", "Taxes Withheld by Customers", "ضرائب خصم من المنبع لدى العملاء (خصم وإضافة)",
                  "wht_receivable", C),
                 ("110207", "Due from Related Companies", "مستحق من شركات ذات علاقة", "current_asset", IC),
+                ("110208", "Shareholders' Current Account — Debit Balance", "جاري المساهمين — مدين", "current_asset"),
             ]),
             ("1103", "Inventories", "المخزون", "group", [
                 ("110301", "Inventory — Finished Goods / Merchandise", "مخزون البضاعة التامة / بضاعة بغرض البيع",
@@ -136,6 +137,14 @@ CHART = [
                 ("210401", "Customer Advances / Deferred Revenue", "دفعات مقدمة من العملاء / إيرادات مؤجلة",
                  "current_liability"),
                 ("210402", "Short-Term Borrowings", "قروض قصيرة الأجل", "current_liability", CF("financing")),
+            ]),
+            # Kept separate from ordinary trade payables -- these are balances with the
+            # shareholders themselves, not with customers/suppliers.
+            ("2105", "Due to Shareholders", "أرصدة المساهمين", "group", [
+                ("210501", "Shareholders' Current Account — Credit Balance", "جاري المساهمين — دائن",
+                 "current_liability"),
+                ("210502", "Shareholder Loans", "قروض المساهمين", "current_liability"),
+                ("210503", "Accrued Interest to Shareholders", "فوائد مستحقة للمساهمين", "current_liability"),
             ]),
         ]),
         ("22", "Non-Current Liabilities", "الالتزامات غير المتداولة", "group", [

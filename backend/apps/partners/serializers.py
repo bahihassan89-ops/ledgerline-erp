@@ -2,13 +2,20 @@ from rest_framework import serializers
 
 from apps.core.serializers_base import CompanyScopedSerializer
 
-from .models import BankChangeReasonCode, Partner, PartnerBankChangeRequest, PartnerBankVerification, PaymentTerm
+from .models import (BankChangeReasonCode, Partner, PartnerBankChangeRequest, PartnerBankVerification, PaymentTerm,
+                     SalesRep)
 
 
 class PaymentTermSerializer(CompanyScopedSerializer):
     class Meta:
         model = PaymentTerm
         fields = ["id", "name", "days"]
+
+
+class SalesRepSerializer(CompanyScopedSerializer):
+    class Meta:
+        model = SalesRep
+        fields = ["id", "code", "name", "active"]
 
 
 class PartnerSerializer(CompanyScopedSerializer):
@@ -26,7 +33,8 @@ class PartnerSerializer(CompanyScopedSerializer):
                   "address", "country", "currency", "payment_term", "credit_limit", "credit_check", "on_hold",
                   "receivable_account", "payable_account", "withholding_tax", "eta_receiver_type", "national_id",
                   "governate", "region_city", "street", "building_number", "postal_code", "notes",
-                  "is_intercompany", "linked_company", "mirror_partner", "mirror_partner_name", "active",
+                  "is_intercompany", "linked_company", "mirror_partner", "mirror_partner_name",
+                  "is_related_party", "related_party_note", "active",
                   "bank_name", "bank_account_number", "iban", "swift_bic", "bank_country"]
         read_only_fields = ["mirror_partner", "bank_name", "bank_account_number", "iban", "swift_bic",
                            "bank_country"]

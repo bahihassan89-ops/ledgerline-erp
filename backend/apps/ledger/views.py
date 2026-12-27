@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 from apps.approvals.models import DocumentType
 from apps.core.api import CompanyReadOnlyViewSet, CompanyViewSet
 from apps.core.exceptions import BusinessError
-from apps.core.models import Branch
+from apps.core.models import Branch, CostCenter, Project, Sector
 from apps.iam.access import ErpPermission, GlobalPermission, has_perm, require, require_global, resolve_company
 
 from . import consolidation, reports, services
@@ -382,37 +382,56 @@ class ReportView(APIView):
         dto = parse_date(q.get("date_to"), today, "date_to")
         level = int(q["level"]) if q.get("level", "").isdigit() else None
         # Optional ?branch=<id> scopes trial-balance/balance-sheet/income-statement to a single
-        # Branch; omitted (the default) means the company-wide, all-branches view.
+        # Branch; omitted (the default) means the company-wide, all-branches view. ?cost_center=,
+        # ?sector= and ?project= scope the same three reports (plus general-ledger) to that
+        # analytic dimension instead -- FC's 2026-12-27 go-live requirements, section 3.
         branch = get_object_or_404(Branch, pk=q["branch"], company=company) if q.get("branch") else None
+        cost_center = get_object_or_404(CostCenter, pk=q["cost_center"], company=company) if q.get("cost_center") else None
+        sector = get_object_or_404(Sector, pk=q["sector"], company=company) if q.get("sector") else None
+        project = get_object_or_404(Project, pk=q["project"], company=company) if q.get("project") else None
+        dims = dict(cost_center=cost_center, sector=sector, project=project)
         if name == "trial-balance":
             return Response(reports.trial_balance(company, dfrom, dto, max_level=level,
-                                                  hide_zero=q.get("hide_zero", "1") != "0", branch=branch))
+                                                  hide_zero=q.get("hide_zero", "1") != "0", branch=branch, **dims))
         if name == "general-ledger":
             acc = get_object_or_404(Account, pk=q.get("account"), company=company)
             partner = q.get("partner") or None
             limit = int(q["limit"]) if q.get("limit", "").isdigit() else None
             offset = int(q["offset"]) if q.get("offset", "").isdigit() else 0
             return Response(reports.general_ledger(company, acc, dfrom, dto, partner=partner,
-                                                    limit=limit, offset=offset))
+                                                    limit=limit, offset=offset, **dims))
         if name == "balance-sheet":
             as_of = parse_date(q.get("as_of"), today, "as_of")
             if q.get("compare_as_of"):
                 return Response(reports.comparative(reports.balance_sheet, company, (as_of, level),
                                                     (parse_date(q["compare_as_of"]), level)))
-            return Response(reports.balance_sheet(company, as_of, level, branch=branch))
+            return Response(reports.balance_sheet(company, as_of, level, branch=branch, **dims))
         if name == "income-statement":
             if q.get("compare_from") and q.get("compare_to"):
                 return Response(reports.comparative(reports.income_statement, company, (dfrom, dto, level),
                                                     (parse_date(q["compare_from"]), parse_date(q["compare_to"]), level)))
-            return Response(reports.income_statement(company, dfrom, dto, level, branch=branch))
+            return Response(reports.income_statement(company, dfrom, dto, level, branch=branch, **dims))
         if name == "branch-income-statement":
             # Every active branch's income statement plus the consolidated company-wide total
             # (see reports.branch_income_statement -- the user-facing "roll-up" report).
             return Response(reports.branch_income_statement(company, dfrom, dto, level))
+        if name == "agency-profitability":
+            # Cost-center equivalent of branch-income-statement -- FC's 2026-12-27 go-live
+            # requirements, section 3 ("the item that matters most for our monthly reporting").
+            # Optional ?budget=<id> adds each agency's budgeted income/expense for the same period.
+            budget = None
+            if q.get("budget"):
+                from apps.planning.models import Budget
+                budget = get_object_or_404(Budget, pk=q["budget"], company=company)
+            return Response(reports.agency_profitability(company, dfrom, dto, budget=budget, max_level=level))
         if name in ("ar-aging", "ap-aging"):
             from apps.billing.services import aging
             as_of = parse_date(q.get("as_of"), today, "as_of")
-            data = aging(company, "receivable" if name == "ar-aging" else "payable", as_of)
+            # FC's 2026-12-27 go-live requirements, item 1: "today the aging report is by
+            # customer only" -- optional ?sales_rep=<id> scopes it to one rep's customers.
+            from apps.partners.models import SalesRep
+            rep = get_object_or_404(SalesRep, pk=q["sales_rep"], company=company) if q.get("sales_rep") else None
+            data = aging(company, "receivable" if name == "ar-aging" else "payable", as_of, sales_rep=rep)
             if name == "ar-aging":
                 # Merge the ECL provision estimate (apps.billing.services.ecl_aged_receivables)
                 # directly onto the aging report, so the FC doesn't have to cross-reference a
@@ -443,6 +462,9 @@ class ReportView(APIView):
         if name in ("withholding", "withholding-customers"):
             from apps.billing.services import withholding_report
             return Response(withholding_report(company, dfrom, dto, "purchase" if name == "withholding" else "sale"))
+        if name == "sales-by-rep":
+            from apps.billing.services import sales_by_rep
+            return Response(sales_by_rep(company, dfrom, dto))
         if name == "cash-flow":
             return Response(reports.cash_flow(company, dfrom, dto))
         if name == "fixed-assets":
@@ -477,6 +499,8 @@ class ReportView(APIView):
         # reports.related_party_balances's docstring).
         if name == "related-parties":
             return Response(reports.related_party_balances(company, parse_date(q.get("as_of"), today, "as_of")))
+        if name == "related-party-disclosure":
+            return Response(reports.related_party_disclosure(company, parse_date(q.get("as_of"), today, "as_of")))
         if name == "post-close-entries":
             return Response(reports.post_close_entries(company, dfrom, dto))
         raise drf_serializers.ValidationError({"report": "Unknown report."})

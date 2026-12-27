@@ -9,7 +9,7 @@ from apps.approvals.models import DocumentType
 from apps.approvals.services import ensure_approved
 from apps.core import audit
 from apps.core.exceptions import BusinessError
-from apps.core.models import CostCenter
+from apps.core.models import CostCenter, Sector
 from apps.core.money import ZERO, D
 from apps.ledger import services as gl
 from apps.ledger.models import DEBIT_NORMAL, Account, FiscalPeriod, JournalLine
@@ -35,8 +35,9 @@ def set_budget_lines(budget, rows):
         if int(r["period"]) not in periods:
             raise BusinessError("Period is outside the budget's fiscal year.", "invalid_period")
         cc = CostCenter.objects.get(pk=r["cost_center"], company=budget.company) if r.get("cost_center") else None
+        sector = Sector.objects.get(pk=r["sector"], company=budget.company) if r.get("sector") else None
         if D(r.get("amount")):
-            objs.append(BudgetLine(budget=budget, account=acc, cost_center=cc, period_id=int(r["period"]),
+            objs.append(BudgetLine(budget=budget, account=acc, cost_center=cc, sector=sector, period_id=int(r["period"]),
                                    amount=D(r["amount"])))
     BudgetLine.objects.bulk_create(objs)
     audit.record("set_lines", budget, {"lines": len(objs)})
@@ -56,11 +57,13 @@ def approve_budget(budget, user):
     return budget
 
 
-def budget_vs_actual(budget, date_from, date_to, cost_center=None):
+def budget_vs_actual(budget, date_from, date_to, cost_center=None, sector=None):
     company = budget.company
     lines = budget.lines.filter(period__start_date__gte=date_from, period__end_date__lte=date_to)
     if cost_center:
         lines = lines.filter(cost_center=cost_center)
+    if sector:
+        lines = lines.filter(sector=sector)
     bud = defaultdict(lambda: ZERO)
     for b in lines.values("account").annotate(s=Sum("amount")):
         bud[b["account"]] = b["s"]
@@ -68,6 +71,8 @@ def budget_vs_actual(budget, date_from, date_to, cost_center=None):
                                         entry__is_closing=False)
     if cost_center:
         act_qs = act_qs.filter(cost_center=cost_center)
+    if sector:
+        act_qs = act_qs.filter(sector=sector)
     act_qs = act_qs.filter(account_id__in=set(bud) | set(
         Account.objects.filter(company=company, account_class__in=["income", "expense"]).values_list("id", flat=True)))
     acts = {a["account"]: (a["d"] or ZERO) - (a["c"] or ZERO)

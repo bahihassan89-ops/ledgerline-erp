@@ -120,7 +120,7 @@ def create_invoice(order, user, on_date=None):
                                  date=on_date or timezone.localdate(), currency=order.currency,
                                  payment_term=order.payment_term or order.partner.payment_term,
                                  reference=order.customer_reference or order.number, sales_order=order,
-                                 created_by=user)
+                                 sales_rep=order.sales_rep, created_by=user)
     n = 0
     for ln in order.lines.select_related("product", "product__category"):
         basis = ln.qty_delivered

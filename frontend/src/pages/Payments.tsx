@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CurrencySelect, JournalSelect, PartnerSelect, SimpleSelect } from '../components/pickers'
+import { CurrencySelect, JournalSelect, PartnerSelect, SalesRepSelect, SimpleSelect } from '../components/pickers'
 import { DataTable, Export, Field, Modal, PageHead, StateBadge, useAction } from '../components/ui'
 import { list, patch, post } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -47,7 +47,7 @@ function PaymentEditor({ direction, pay, onClose, onChanged }: any) {
   const { company, can } = useAuth()
   const { t } = useLang()
   const [p, setP] = useState<any>(pay)
-  const [f, setF] = useState<any>(() => ({ partner: p?.partner ?? null, journal: p?.journal ?? null, date: p?.date ?? today(), amount: p ? String(num(p.amount)) : '', currency: p?.currency ?? company?.base_currency, reference: p?.reference ?? '', memo: p?.memo ?? '', method: p?.method ?? 'transfer', cheque_number: p?.cheque_number ?? '', cheque_bank: p?.cheque_bank ?? '', cheque_due_date: p?.cheque_due_date ?? null }))
+  const [f, setF] = useState<any>(() => ({ partner: p?.partner ?? null, journal: p?.journal ?? null, date: p?.date ?? today(), amount: p ? String(num(p.amount)) : '', currency: p?.currency ?? company?.base_currency, reference: p?.reference ?? '', memo: p?.memo ?? '', sales_rep: p?.sales_rep ?? null, method: p?.method ?? 'transfer', cheque_number: p?.cheque_number ?? '', cheque_bank: p?.cheque_bank ?? '', cheque_due_date: p?.cheque_due_date ?? null }))
   const [open, setOpen] = useState<any[]>([])
   const [alloc, setAlloc] = useState<Record<number, string>>({})
   const { run, busy } = useAction()
@@ -101,6 +101,7 @@ function PaymentEditor({ direction, pay, onClose, onChanged }: any) {
         <Field label={t('Amount', 'المبلغ')}><input className="num" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} disabled={!editable} /></Field>
         <Field label={t('Currency', 'العملة')}><CurrencySelect value={f.currency} onChange={(v) => setF({ ...f, currency: v })} disabled={!editable} /></Field>
         <Field label={t('Bank reference', 'مرجع البنك')}><input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} disabled={!editable} /></Field>
+        {inbound && <Field label={t('Sales representative', 'مندوب المبيعات')}><SalesRepSelect value={f.sales_rep} onChange={(v) => setF({ ...f, sales_rep: v })} disabled={!editable} allowEmpty /></Field>}
         <Field label={t('Method', 'الطريقة')}><select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} disabled={!editable}><option value="transfer">{t('Bank transfer', 'حوالة بنكية')}</option><option value="cash">{t('Cash', 'نقدي')}</option><option value="cheque">{t('Cheque', 'شيك')}</option></select></Field>
         {f.method === 'cheque' && <>
           <Field label={t('Cheque number', 'رقم الشيك')}><input value={f.cheque_number} onChange={(e) => setF({ ...f, cheque_number: e.target.value })} disabled={!editable} /></Field>

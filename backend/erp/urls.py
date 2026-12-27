@@ -24,7 +24,8 @@ from apps.ledger.views import (AccountingSettingsView, AccountViewSet, CitWorksh
                                ConsolidationEliminationView, FiscalPeriodViewSet, FiscalYearViewSet,
                                GlobalReportView, JournalEntryViewSet, JournalViewSet, ReportView,
                                TaxRateChangeRequestViewSet, TaxViewSet)
-from apps.partners.views import PartnerBankChangeRequestViewSet, PartnerViewSet, PaymentTermViewSet
+from apps.partners.views import (PartnerBankChangeRequestViewSet, PartnerViewSet, PaymentTermViewSet,
+                                 SalesRepViewSet)
 from apps.purchasing.views import PurchaseOrderViewSet
 from apps.sales.views import SalesOrderViewSet
 from apps.assets.api import AssetCategoryViewSet, AssetUnderConstructionViewSet, AssetViewSet, \
@@ -64,6 +65,7 @@ r.register("journal-entries", JournalEntryViewSet)
 r.register("partners", PartnerViewSet)
 r.register("partner-bank-change-requests", PartnerBankChangeRequestViewSet)
 r.register("payment-terms", PaymentTermViewSet)
+r.register("sales-reps", SalesRepViewSet)
 r.register("product-categories", ProductCategoryViewSet)
 r.register("products", ProductViewSet)
 r.register("warehouses", WarehouseViewSet)
