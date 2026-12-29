@@ -28,6 +28,11 @@ mkdir -p "$DEST" "$CTL"
 # drop request-*.json files and read status.json; it holds no secrets (just small handshake JSON),
 # unlike $DEST (encrypted dumps), so world-writable with the sticky bit (like /tmp) is fine here.
 chmod 1777 "$CTL"
+# backend never gets the SPACES_* secrets (least privilege -- see upload() below), so it has no way
+# to know whether an offsite destination is configured. Drop that one fact (not a secret) on $CTL at
+# every startup, independent of status.json, so the Backups page can report it correctly even before
+# the first backup has ever run.
+[ -n "${SPACES_BUCKET:-}" ] && echo -n true > "$CTL/offsite_configured" || echo -n false > "$CTL/offsite_configured"
 
 enc() { gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 -o "$1" 3<<P
 $BACKUP_PASSPHRASE

@@ -467,14 +467,14 @@ class BackupView(APIView):
     """On-demand database + media backup for the Central Financial Controller / CEO, so they are
     not stuck waiting for the daily schedule (see deploy/backup/backup.sh, BACKUP_INTERVAL_HOURS).
 
-    This process never touches the database credentials, the GPG passphrase, or the encrypted
-    backup files -- all of that stays inside the separate `backup` container (least privilege,
-    same reasoning as erp_app being DML-only). A click here just drops a small request file on a
-    shared control volume; the backup container notices it within a few seconds, runs the backup,
-    and writes the result back to the same volume. There is no cloud destination wired up yet
-    (nothing here has gone live to a cloud host) -- this is the on-demand trigger + status piece,
-    deliberately left generic (see backup() in backup.sh) so pushing the resulting file to S3 /
-    GCS / Backblaze / rclone later is a small addition to that function, not a redesign."""
+    This process never touches the database credentials, the GPG passphrase, the offsite-storage
+    secrets (SPACES_*), or the encrypted backup files -- all of that stays inside the separate
+    `backup` container (least privilege, same reasoning as erp_app being DML-only). A click here
+    just drops a small request file on a shared control volume; the backup container notices it
+    within a few seconds, runs the backup, and writes the result back to the same volume. Whether
+    an offsite (DigitalOcean Space) destination is configured is reported via a separate
+    offsite_configured flag file the backup container writes at startup (see upload()/the top of
+    backup.sh) -- this view/the frontend never see the SPACES_* values themselves, just that flag."""
     permission_classes = [GlobalPermission]
     global_perms = {"get": "ops.backup.manage", "post": "ops.backup.manage"}
 
@@ -505,7 +505,7 @@ class BackupView(APIView):
 def _backup_status():
     ctl = settings.BACKUP_CTL_DIR
     status = {"last_backup_at": None, "last_status": None, "last_trigger": None,
-              "requested_by": None, "last_size_kb": None, "pending": False}
+              "requested_by": None, "last_size_kb": None, "pending": False, "offsite_configured": False}
     if os.path.isdir(ctl):
         status["pending"] = any(n.startswith("request-") for n in os.listdir(ctl))
         path = os.path.join(ctl, "status.json")
@@ -514,5 +514,15 @@ def _backup_status():
                 with open(path) as fh:
                     status.update(json.load(fh))
             except (OSError, ValueError):
+                pass
+        # Written independently of status.json, at backup-container startup, before any backup has
+        # necessarily run -- see the comment in deploy/backup/backup.sh. The backend itself never
+        # gets the SPACES_* secrets (least privilege), so this flag file is the only way it can know.
+        offsite_path = os.path.join(ctl, "offsite_configured")
+        if os.path.exists(offsite_path):
+            try:
+                with open(offsite_path) as fh:
+                    status["offsite_configured"] = fh.read().strip() == "true"
+            except OSError:
                 pass
     return status

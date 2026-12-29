@@ -56,6 +56,22 @@ export default function TeamActivity() {
     get(`/team-activity/${r.user}/history/`).then((events) => setHist((h) => h && h.user.user === r.user ? { ...h, events } : h))
   }
 
+  // The raw log below is a chronological list of transitions, each with its own short duration
+  // (e.g. the same "Dashboard" row can appear a dozen times across a day) -- useful for detail,
+  // but it never adds up to "how long did they spend on each tab/task", which is what people
+  // actually ask this modal for. Group by module+section and sum, client-side, since duration_minutes
+  // is already on every event.
+  const sectionTotals = useMemo(() => {
+    if (!hist?.events) return []
+    const totals: Record<string, { module_code: string; section: string; minutes: number }> = {}
+    for (const e of hist.events) {
+      if (e.duration_minutes == null) continue
+      const key = `${e.module_code}\u0000${e.section}`
+      ;(totals[key] ??= { module_code: e.module_code, section: e.section, minutes: 0 }).minutes += e.duration_minutes
+    }
+    return Object.values(totals).sort((a, b) => b.minutes - a.minutes)
+  }, [hist])
+
   return (
     <>
       <PageHead title={t('Team Activity', 'نشاط الفريق')} sub={t("Who's online, which company and module they're working in, and active hours today. Live, refreshes automatically.", 'من المتصل حالياً، وأي شركة ووحدة يعمل عليها، وساعات النشاط اليوم. مباشر، يتحدث تلقائياً.')} />
@@ -79,7 +95,21 @@ export default function TeamActivity() {
       ]} foot={<tr><td colSpan={8}><button className="sm" onClick={() => reload()}>{t('Refresh', 'تحديث')}</button></td></tr>} /></div>
 
       {hist && <Modal wide title={`${hist.user.full_name} — ${t('history', 'السجل')}`} onClose={() => setHist(null)}>
-        {!hist.events ? <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div> : !hist.events.length ? <div className="empty">{t('No recorded events yet.', 'لا توجد أحداث مسجّلة بعد.')}</div> : (
+        {!hist.events ? <div className="empty">{t('Loading…', 'جارٍ التحميل…')}</div> : !hist.events.length ? <div className="empty">{t('No recorded events yet.', 'لا توجد أحداث مسجّلة بعد.')}</div> : (<>
+          <h4>{t('Time per tab/task', 'الوقت لكل تبويب/مهمة')}</h4>
+          <div className="table-wrap" style={{ marginBottom: 16 }}>
+            <table className="data">
+              <thead><tr><th>{t('Module', 'الوحدة')}</th><th>{t('Section', 'القسم')}</th><th>{t('Total time', 'إجمالي الوقت')}</th></tr></thead>
+              <tbody>{sectionTotals.map((s) => (
+                <tr key={`${s.module_code}|${s.section}`}>
+                  <td>{s.module_code ? label(s.module_code) : '—'}</td>
+                  <td>{s.section || '—'}</td>
+                  <td>{fmtMinutes(s.minutes)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <h4>{t('Full log', 'السجل الكامل')}</h4>
           <div className="table-wrap">
             <table className="data">
               <thead><tr><th>{t('When', 'الوقت')}</th><th>{t('Event', 'الحدث')}</th><th>{t('Company', 'الشركة')}</th><th>{t('Module', 'الوحدة')}</th><th>{t('Section', 'القسم')}</th><th>{t('Duration', 'المدة')}</th></tr></thead>
@@ -95,7 +125,7 @@ export default function TeamActivity() {
               ))}</tbody>
             </table>
           </div>
-        )}
+        </>)}
       </Modal>}
     </>
   )

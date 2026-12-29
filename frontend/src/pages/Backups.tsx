@@ -12,6 +12,7 @@ type BackupStatus = {
   last_size_kb: number | null
   last_filename?: string
   pending: boolean
+  offsite_configured: boolean
 }
 
 const TRIGGER_LABEL: Record<string, string> = { manual: 'Manual (Back up now)', scheduled: 'Scheduled', cli: 'Command line' }
@@ -57,8 +58,11 @@ export default function Backups() {
 
   return (
     <>
-      <PageHead title={t('Backups', 'النسخ الاحتياطي')} sub={t('Encrypted, on-demand or scheduled backups of the database and attachments. No cloud destination is configured yet -- backups are kept on the server until one is added.',
-                                                                 'نسخ احتياطية مشفَّرة، عند الطلب أو مجدوَلة، لقاعدة البيانات والمرفقات. لا توجد وجهة سحابية مُهيَّأة بعد — تُحفظ النسخ على الخادم حتى تُضاف واحدة.')} />
+      <PageHead title={t('Backups', 'النسخ الاحتياطي')} sub={data?.offsite_configured
+        ? t('Encrypted, on-demand or scheduled backups of the database and attachments. Each backup is also pushed to an offsite cloud destination.',
+            'نسخ احتياطية مشفَّرة، عند الطلب أو مجدوَلة، لقاعدة البيانات والمرفقات. تُدفع كل نسخة أيضًا إلى وجهة سحابية خارج الموقع.')
+        : t('Encrypted, on-demand or scheduled backups of the database and attachments. No cloud destination is configured yet -- backups are kept on the server until one is added.',
+            'نسخ احتياطية مشفَّرة، عند الطلب أو مجدوَلة، لقاعدة البيانات والمرفقات. لا توجد وجهة سحابية مُهيَّأة بعد — تُحفظ النسخ على الخادم حتى تُضاف واحدة.')} />
       {error && <div className="alert bad">{error}</div>}
       {requestError && <div className="alert bad">{requestError}</div>}
 
